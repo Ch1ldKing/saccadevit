@@ -14,7 +14,8 @@ datasets:
   dota4k:
     optional: true
     dest: input/datasets/dota4k
-    check: {dir: input/datasets/dota4k/images/val, files: 109}
+    check: {dir: input/datasets/dota4k/images/val, files: 109, pattern: "*.jpg"}
+    train_check: {dir: input/datasets/dota4k/images/train, files: 64, pattern: "*.jpg"}
   seadronessee:
     optional: true                  # fetch explicitly: sv assets fetch --only seadronessee
     url: https://huggingface.co/datasets/duyle2408/SeaDronesSee-zipped/resolve/b7a349d3de96d8858e4e4e4ae809fd6f12bb12f6/SeaDronesSee.tar.zst

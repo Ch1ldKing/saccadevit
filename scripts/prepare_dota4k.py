@@ -1,13 +1,15 @@
 """Materialize the DOTA-v1.5 4K cohort from a pinned original-resolution JPEG mirror."""
 
 import argparse
+import fcntl
 import json
 import random
 import subprocess
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from PIL import Image
 
@@ -15,22 +17,41 @@ REV = "a27c8382cd832fd6855d4a2e2f0a8ff35381c640"
 SPLITS = {"train": 1411, "validation": 458}
 
 
+def atomic_json(path, data):
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as f:
+        json.dump(data, f)
+    Path(f.name).replace(path)
+
+
+def valid_rows(rows, offset, length):
+    return ([r["row_idx"] for r in rows] == list(range(offset, offset + length))
+            and all(not r["truncated_cells"] and f"/{REV}/" in r["row"]["image"]["src"] for r in rows))
+
+
+def get_rows(split, offset, length, refresh=False):
+    params = dict(dataset="finedet/dota", config="v1.5", split=split, offset=offset, length=length)
+    if refresh:
+        params["v"] = time.time_ns()
+    url = f"https://datasets-server.huggingface.co/rows?{urlencode(params)}"
+    payload = subprocess.check_output(["curl", "-fsSL", "--retry", "4", "--retry-all-errors", "--max-time", "120", url])
+    rows = json.loads(payload)["rows"]
+    if not valid_rows(rows, offset, length):
+        raise ValueError(f"Incomplete or unexpected source revision for {split} rows starting at {offset}")
+    return rows
+
+
 def fetch_page(root, split, offset):
     dest = root / f"{split}-{offset}.json"
-    if not dest.exists():
-        query = urlencode(dict(dataset="finedet/dota", config="v1.5", split=split,
-                               offset=offset, length=min(50, SPLITS[split] - offset)))
-        payload = subprocess.check_output(["curl", "-fsSL", "--retry", "4", "--retry-all-errors", "--max-time", "120",
-                                          f"https://datasets-server.huggingface.co/rows?{query}"])
-        data = json.loads(payload)["rows"]
-        with tempfile.NamedTemporaryFile("w", dir=root, delete=False) as f:
-            json.dump(data, f)
-        Path(f.name).replace(dest)
-    rows = json.loads(dest.read_text())
-    if [r["row_idx"] for r in rows] != list(range(offset, min(offset + 50, SPLITS[split]))):
-        raise ValueError(f"Incomplete {split} page at {offset}")
-    if any(r["truncated_cells"] or REV not in r["row"]["image"]["src"] for r in rows):
-        raise ValueError(f"Incomplete or unexpected revision in {dest}")
+    length = min(50, SPLITS[split] - offset)
+    if dest.is_file():
+        try:
+            rows = json.loads(dest.read_text())
+            if valid_rows(rows, offset, length):
+                return rows
+        except (ValueError, KeyError, TypeError):
+            pass
+    rows = get_rows(split, offset, length)
+    atomic_json(dest, rows)
     return rows
 
 
@@ -52,16 +73,42 @@ def collect(root, split, workers):
     return records
 
 
-def fetch_rgb(row, dest):
-    path = dest / f"{row['id']}.jpg"
-    if not path.exists():
-        tmp = path.with_suffix(".part")
-        subprocess.run(["curl", "-fsSL", "--retry", "3", "--retry-all-errors", "--max-time", "1200", "--continue-at", "-", row["url"], "-o", str(tmp)], check=True)
-        with Image.open(tmp) as im:
-            if im.size != (row["width"], row["height"]):
-                raise ValueError(f"Source image {row['id']} has size {im.size}")
+def valid_rgb(path, row):
+    if not path.is_file():
+        return False
+    try:
+        with Image.open(path) as im:
+            if im.format != "JPEG" or im.size != (row["width"], row["height"]):
+                return False
             im.load()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def fetch_rgb(row, dest, split):
+    path = dest / f"{row['id']}.jpg"
+    if valid_rgb(path, row):
+        return
+    tmp = path.with_suffix(".part")
+    if valid_rgb(tmp, row):
         tmp.replace(path)
+        return
+    url = row["url"]
+    expires = int(parse_qs(urlsplit(url).query).get("Expires", [0])[0])
+    for attempt in range(2):
+        if attempt or expires <= time.time() + 120:
+            fresh, = get_rows(split, row["id"], 1, refresh=True)
+            url = fresh["row"]["image"]["src"]
+        result = subprocess.run(["curl", "-fsSL", "--retry", "3", "--retry-all-errors", "--max-time", "1200",
+                                 "--continue-at", "-", url, "-o", str(tmp)], capture_output=True)
+        if result.returncode == 0 and valid_rgb(tmp, row):
+            tmp.replace(path)
+            return
+        # Start clean if the stream decoded incorrectly or the server rejected the range.
+        if result.returncode in (0, 33, 36) or b"416" in result.stderr:
+            tmp.unlink(missing_ok=True)
+    raise RuntimeError(f"Failed to retrieve a valid native JPEG for {split} row {row['id']}")
 
 
 def main():
@@ -76,25 +123,34 @@ def main():
     cache.mkdir(parents=True, exist_ok=True)
     args.dest.mkdir(parents=True, exist_ok=True)
     for split in args.split:
-        records = collect(cache, split, args.workers)
-        name = "val" if split == "validation" else split
-        def manifest(path, rows):
-            path.write_text(json.dumps([{k: v for k, v in r.items() if k != "url"} for r in rows]))
-        manifest(args.dest / f"native_{name}.json", records)
-        eligible = [r for r in records if not r["difficult_only"]]
-        if split == "train":
-            # Fixed pilot training budget; keep validation at natural prevalence.
-            rng = random.Random(0)
-            pos = [r for r in eligible if r["boxes"]]
-            neg = [r for r in eligible if not r["boxes"]]
-            eligible = sorted(rng.sample(pos, min(32, len(pos))) + rng.sample(neg, min(32, len(neg))), key=lambda r: r["id"])
-        print(f"{name}: 4K scenes={len(records)} RGB cohort={len(eligible)} positive={sum(bool(r['boxes']) for r in eligible)}", flush=True)
-        if not args.metadata_only:
-            images = args.dest / "images" / name
-            images.mkdir(parents=True, exist_ok=True)
-            with ThreadPoolExecutor(args.workers) as pool:
-                list(pool.map(lambda row: fetch_rgb(row, images), eligible))
-            manifest(args.dest / f"{name}.json", eligible)
+        # A resumed acquisition and a second CLI invocation can share a staging directory.
+        with (args.dest / f".prepare_{split}.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            prepare_split(args, cache, split)
+
+
+def manifest(path, rows):
+    atomic_json(path, [{k: v for k, v in r.items() if k != "url"} for r in rows])
+
+
+def prepare_split(args, cache, split):
+    records = collect(cache, split, args.workers)
+    name = "val" if split == "validation" else split
+    manifest(args.dest / f"native_{name}.json", records)
+    eligible = [r for r in records if not r["difficult_only"]]
+    if split == "train":
+        # Fixed pilot training budget; keep validation at natural prevalence.
+        rng = random.Random(0)
+        pos = [r for r in eligible if r["boxes"]]
+        neg = [r for r in eligible if not r["boxes"]]
+        eligible = sorted(rng.sample(pos, min(32, len(pos))) + rng.sample(neg, min(32, len(neg))), key=lambda r: r["id"])
+    print(f"{name}: 4K scenes={len(records)} RGB cohort={len(eligible)} positive={sum(bool(r['boxes']) for r in eligible)}", flush=True)
+    if not args.metadata_only:
+        images = args.dest / "images" / name
+        images.mkdir(parents=True, exist_ok=True)
+        with ThreadPoolExecutor(args.workers) as pool:
+            list(pool.map(lambda row: fetch_rgb(row, images, split), eligible))
+        manifest(args.dest / f"{name}.json", eligible)
 
 
 if __name__ == "__main__":

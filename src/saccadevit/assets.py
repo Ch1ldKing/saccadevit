@@ -119,9 +119,9 @@ def fetch_source(name: str, s) -> None:
     print(f"[third_party] {name}: {s.repo}@{s.commit[:10]} -> {dest}")
 
 
-def _count(directory: str) -> int:
+def _count(directory: str, pattern: str = "*") -> int:
     p = Path(directory)
-    return sum(1 for f in p.rglob("*") if f.is_file()) if p.exists() else 0
+    return sum(1 for f in p.rglob(pattern) if f.is_file()) if p.exists() else 0
 
 
 def fetch(only: list[str] | None = None) -> None:
@@ -144,7 +144,7 @@ def verify() -> bool:
             continue
         checks = [d.check, d.train_check] if "train_check" in d else [d.check]
         for check in checks:
-            n = _count(check.dir)
+            n = _count(check.dir, check.get("pattern", "*"))
             good = n >= check.files
             ok &= good
             print(f"{'ok ' if good else 'BAD'} dataset/{name}: {n}/{check.files} files in {check.dir}")
