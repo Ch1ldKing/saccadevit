@@ -10,13 +10,14 @@ from ..data import build_loader
 from ..models.aggregator import norm_entropy, stop_index
 from ..models.saccade import SaccadeViT
 from .common import autocast, load_for_eval, out_dir
+from .fixations import average_precision
 
 
 @torch.no_grad()
 def collect(model, loader, cfg, dev, keep_ratio=None, policy=None, k=None) -> dict:
     """-> correct / entropy: (T+1, N) with row 0 = coarse pass (one row for full-image models)."""
     model.eval()
-    correct, entropy, labels, area, tokens = [], [], [], [], []
+    correct, entropy, labels, area, tokens, scores = [], [], [], [], [], []
     for batch in loader:
         img, y = batch["image"].to(dev, non_blocking=True), batch["label"].to(dev)
         with autocast(cfg, dev):
@@ -26,12 +27,15 @@ def collect(model, loader, cfg, dev, keep_ratio=None, policy=None, k=None) -> di
                 logits, tokens = r.logits, r.tokens
             else:
                 logits = model(img).float()[None]
+        if logits.shape[-1] == 2:
+            scores.append(logits.float().softmax(-1)[..., 1].cpu())
         correct.append((logits.argmax(-1) == y).cpu())
         entropy.append(norm_entropy(logits).cpu())
         labels.append(y.cpu())
         box = batch["box"]
         area.append((box[:, 2] - box[:, 0]) * (box[:, 3] - box[:, 1]))
     return {
+        **({"score": torch.cat(scores, 1).numpy()} if scores else {}),
         "correct": torch.cat(correct, 1).numpy(),
         "entropy": torch.cat(entropy, 1).numpy(),
         "labels": torch.cat(labels).numpy(),
@@ -53,6 +57,8 @@ def at_tau(res: dict, tau: float, cfg) -> dict:
 
 def summarize(res: dict, cfg) -> dict:
     out = {f"acc@{t}": float(res["correct"][t].mean()) for t in range(len(res["correct"]))}
+    for t, scores in enumerate(res.get("score", [])):
+        out[f"ap@{t}"] = average_precision(res["labels"], scores)
     if len(res["correct"]) > 1:
         out["tau"] = [at_tau(res, tau, cfg) for tau in cfg.eval.taus]
     return out

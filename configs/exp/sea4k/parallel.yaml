@@ -1,0 +1,6 @@
+# Apply parallel planning to the sequential checkpoint to isolate inference mode.
+_base_: b5_ours.yaml
+model:
+  parallel: true
+eval:
+  ckpt: output/sea4k-b5_ours/seed${seed}/last.pt

@@ -3,7 +3,7 @@
 Batch 1 (or eval.latency_batch), real early stopping when tau > 0.
   * eval.graph=true replays CUDA graphs (F1): the whole forward for full-image models and fixed-K
     rollouts; one graph for the coarse pass + one per look when tau > 0. Applied to every model alike.
-  * Pass 1: end-to-end timing -> p50 / p95 / peak memory.  Pass 2 (eager only): a sync around each
+  * Pass 1: time model-only and serial dataset read + transfer + forward on the same samples.  Pass 2 (eager only): a sync around each
     section -> per-module breakdown.  FLOPs per image from FlopCounterMode (eager).
 Output: latency_<device>[_graph][_b<batch>]_rho<rho>_k<K>.json in the run directory.
 """
@@ -122,47 +122,76 @@ def run(cfg) -> dict:
     bs = cfg.eval.latency_batch
     out = out_dir(cfg)
     model = load_for_eval(cfg, dev)
-    ds = build_dataset(cfg, "test", *model.backbone.norm_stats)
-    dtype = torch.float32
+    split = cfg.eval.get("latency_split", "test")
+    ds = build_dataset(cfg, split, *model.backbone.norm_stats)
     n = cfg.eval.latency_images
-    images = [torch.stack([ds[(i * bs + j) % len(ds)]["image"] for j in range(bs)]).to(dev) for i in range(n)]
-    images = [x if x.dtype == torch.uint8 else x.to(dtype) for x in images]
-    fwd = make_forward(model, cfg, images[0], use_graph)
+    if not len(ds) or min(n, bs, cfg.eval.iters) < 1:
+        raise ValueError("Latency needs a nonempty split and positive batch, image and iteration counts")
 
-    for i in range(cfg.eval.warmup):
-        fwd(images[i % n])
-    timer, looks, total = Timer(dev), [], []
+    def load_batch(i):
+        start = (i % n) * bs
+        batch = torch.stack([ds[(start + j) % len(ds)]["image"] for j in range(bs)])
+        dtype = torch.uint8 if batch.dtype == torch.uint8 else torch.float32
+        return batch.to(device=dev, dtype=dtype)
+
+    # Keep one batch resident, independent of the number of sampled inputs.
+    example = load_batch(0)
     if dev.type == "cuda":
         torch.cuda.reset_peak_memory_stats()
+    fwd = make_forward(model, cfg, example, use_graph)
+    for _ in range(cfg.eval.warmup):
+        fwd(example)
+    del example
+    timer, looks, total, pipeline = Timer(dev), [], [], []
+    timer.sync()
     for i in range(cfg.eval.iters):
-        img = images[i % n]
+        start = time.perf_counter()
+        img = load_batch(i)
         timer.sync()
         t0 = time.perf_counter()
         looks.append(fwd(img))
         timer.sync()
-        total.append((time.perf_counter() - t0) * 1e3)
+        stop = time.perf_counter()
+        total.append((stop - t0) * 1e3)
+        pipeline.append((stop - start) * 1e3)
+        del img
+    peak = torch.cuda.max_memory_allocated() / 2**20 if dev.type == "cuda" else None
     sections = {}
     if not use_graph and bs == 1 and isinstance(model, SaccadeViT):
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=bool(cfg.eval.half) and dev.type == "cuda"):
-            for img in images:
-                model.infer(img, cfg.eval.tau, keep_ratio=cfg.eval.keep_ratio, timer=timer)
+            for i in range(n):
+                model.infer(load_batch(i), cfg.eval.tau, keep_ratio=cfg.eval.keep_ratio, timer=timer)
         sections = {k: float(np.sum(v) / n) for k, v in timer.ms.items()}
-    eager = make_forward(model, cfg, images[0], False)
-    with FlopCounterMode(display=False) as fc:
-        for img in images[:16]:
+    eager = make_forward(model, cfg, load_batch(0), False)
+    # Dataset work is intentionally outside FlopCounterMode.
+    flops = 0
+    for i in range(min(16, n)):
+        img = load_batch(i)
+        with FlopCounterMode(display=False) as fc:
             eager(img)
+        flops += fc.get_total_flops()
+        del img
 
     p50 = float(np.percentile(total, 50))
     res = {
         "device": str(torch.cuda.get_device_name() if dev.type == "cuda" else "cpu"),
         "graph": use_graph,
+        "checkpoint": str(cfg.eval.ckpt),
+        "dtype": "bf16 autocast" if cfg.eval.half and dev.type == "cuda" else "fp32",
+        "warmup": cfg.eval.warmup,
+        "iterations": cfg.eval.iters,
+        "input_batches": n,
         "batch": bs,
+        "split": split,
+        "serial_pipeline_p50_ms": float(np.percentile(pipeline, 50)),
+        "serial_pipeline_p95_ms": float(np.percentile(pipeline, 95)),
         "p50_ms": p50,
         "p95_ms": float(np.percentile(total, 95)),
         "img_per_s": bs * 1e3 / p50,
         "mean_looks": float(np.mean(looks)),
-        "gflops_per_img": fc.get_total_flops() / (min(16, n) * bs) / 1e9,
-        "peak_mem_mb": torch.cuda.max_memory_allocated() / 2**20 if dev.type == "cuda" else None,
+        "gflops_per_img": flops / (min(16, n) * bs) / 1e9,
+        "peak_mem_mb": peak,
+        "memory_scope": "capture, warmup and measured forwards",
         "sections_ms_per_img": sections,
         "tau": cfg.eval.tau,
         "keep_ratio": cfg.eval.keep_ratio,
@@ -171,6 +200,8 @@ def run(cfg) -> dict:
     tag = f"{dev.type}{'_graph' if use_graph else ''}{f'_b{bs}' if bs > 1 else ''}"
     if isinstance(model, SaccadeViT):
         tag += f"_rho{cfg.eval.keep_ratio}_k{cfg.model.k_max}" + (f"_tau{cfg.eval.tau}" if cfg.eval.tau else "")
+    if split != "test":
+        tag += f"_{split}"
     (out / f"latency_{tag}.json").write_text(json.dumps(res, indent=2))
     print(json.dumps(res, indent=2))
     return res

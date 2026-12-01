@@ -40,7 +40,7 @@ def _status(d: Path, trains: bool) -> str:
         return "–"
     if trains:
         return "✓" if (d / "done").exists() else "▶"
-    return "✓" if any(d.glob("summary_test.json")) or any(d.glob("sweep.csv")) else "▶"
+    return "✓" if any(d.glob("summary_*.json")) or any(d.glob("fixations_*.json")) or (d / "sweep.csv").exists() else "▶"
 
 
 def _registry(runs) -> str:
@@ -54,8 +54,14 @@ def _registry(runs) -> str:
         what = m.kind if m.kind != "saccade" else f"{m.policy}, q={m.task}, K={m.k_max}, ρ={m.keep_ratio}"
         role = f"train ({c.train.stage})" if trains else f"eval of {Path(c.eval.ckpt).parts[1]}"
         seeds = " ".join(_status(OUT / name / f"seed{s}", trains) for s in range(3))
-        val = [max(json.loads(l)["val_acc"] for l in open(d / "metrics.jsonl"))
-               for d in runs.get(name, []) if (d / "metrics.jsonl").exists() and (d / "done").exists()]
+        val = []
+        for d in runs.get(name, []):
+            metrics = d / "metrics.jsonl"
+            if metrics.exists() and (d / "done").exists():
+                values = [json.loads(line)["val_acc"] for line in metrics.read_text().splitlines()]
+                measured = [v for v in values if v is not None]
+                if measured:
+                    val.append(max(measured))
         rows.append([name, c.data.dataset, what, role, seeds, _ms(val), f"`output/{name}/seed*/`"])
     return _table(["Experiment", "Data", "Model / policy", "Role", "Seeds 0 1 2", "Best val acc %", "Path"], rows)
 

@@ -9,6 +9,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -33,13 +34,42 @@ def _manifest() -> dict:
 
 def _record(key: str, path: Path) -> None:
     m = _manifest()
-    m[key] = {"path": str(path.resolve().relative_to(Path.cwd().resolve())), "sha256": sha256(path)}
+    m[key] = {"path": str(path.absolute().relative_to(Path.cwd())), "sha256": sha256(path)}
     MANIFEST.write_text(json.dumps(m, indent=2))
+
+
+def _download(url: str, path: Path) -> None:
+    if not path.exists():
+        req = urllib.request.Request(url, headers={"User-Agent": "saccadevit-setup/0.1"})
+        tmp = path.with_suffix(path.suffix + ".part")
+        with urllib.request.urlopen(req) as response, tmp.open("wb") as file:
+            shutil.copyfileobj(response, file, 1 << 20)
+        tmp.replace(path)
 
 
 def fetch_dataset(name: str, d) -> None:
     dest = Path(d.dest)
     dest.mkdir(parents=True, exist_ok=True)
+    if name == "dota4k":
+        subprocess.run([sys.executable, "scripts/prepare_dota4k.py", dest], check=True)
+        for split in ("train", "val"):
+            _record(f"dataset/{name}-{split}", dest / f"{split}.json")
+        return
+    if name == "seadronessee":
+        prepared = [dest / "annotations" / f"instances_{split}.json" for split in ("train", "val")]
+        if all(p.exists() for p in prepared) and all(_count(c.dir) == c.files for c in (d.check, d.train_check)):
+            print(f"[dataset] {name}: present")
+            return
+        archive = dest / Path(d.url).name
+        val = dest / "instances_val_official.json"
+        _download(d.url, archive)
+        _download(d.val_url, val)
+        subprocess.run([sys.executable, "scripts/prepare_seadronessee.py", archive, val, dest], check=True)
+        _record(f"dataset/{name}", archive)
+        _record(f"dataset/{name}-official-val", val)
+        for path in prepared:
+            _record(f"dataset/{name}/{path.stem}", path)
+        return
     if _count(d.check.dir) >= d.check.files:
         print(f"[dataset] {name}: present")
         return
@@ -100,6 +130,8 @@ def fetch(only: list[str] | None = None) -> None:
     groups = {"datasets": fetch_dataset, "weights": fetch_weights, "third_party": fetch_source}
     for group, fn in groups.items():
         for name, item in spec[group].items():
+            if item.get("optional") and name not in (only or []):
+                continue
             if not only or name in only or group in only:
                 fn(name, item)
 
@@ -108,10 +140,14 @@ def verify() -> bool:
     spec = OmegaConf.load(SPEC)
     ok = True
     for name, d in spec.datasets.items():
-        n = _count(d.check.dir)
-        good = n >= d.check.files
-        ok &= good
-        print(f"{'ok ' if good else 'BAD'} dataset/{name}: {n}/{d.check.files} files")
+        if d.get("optional") and not Path(d.dest).exists():
+            continue
+        checks = [d.check, d.train_check] if "train_check" in d else [d.check]
+        for check in checks:
+            n = _count(check.dir)
+            good = n >= check.files
+            ok &= good
+            print(f"{'ok ' if good else 'BAD'} dataset/{name}: {n}/{check.files} files in {check.dir}")
     for key, rec in _manifest().items():
         p = Path(rec["path"])
         good = p.exists() and sha256(p) == rec["sha256"]

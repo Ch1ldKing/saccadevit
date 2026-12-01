@@ -1,0 +1,4 @@
+_base_: ../sea4k/b0_full.yaml
+data:
+  dataset: dota4k
+  root: input/datasets/dota4k

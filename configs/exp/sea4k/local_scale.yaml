@@ -1,0 +1,3 @@
+_base_: b5_ours.yaml
+model:
+  position_scale: true

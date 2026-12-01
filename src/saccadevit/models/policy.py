@@ -1,6 +1,6 @@
 """M2 - aim (our addition 1) and the heuristic policies it is compared against.
 
-Every policy picks an Action on the same discrete space: one cell of the coarse 14x14 grid
+Each deployable policy picks an Action on the same discrete space: one cell of the coarse 14x14 grid
 plus a scale index (DESIGN.md fix #8). Scale index == num_scales means "the whole image"
 (used by the centre / FocusViT-style one-look baseline).
 """
@@ -22,6 +22,7 @@ class Action:
     scale: torch.Tensor  # (B,) long
     logp: torch.Tensor | None = None
     entropy: torch.Tensor | None = None
+    centre: torch.Tensor | None = None  # continuous xy for the exact-centre diagnostic
 
 
 class TaskEncoder(nn.Module):
@@ -41,25 +42,32 @@ class TaskEncoder(nn.Module):
 class LearnedPolicy(nn.Module):
     """pi(a | C, g, e, q): a query from [g, e, q] attends over the coarse map C."""
 
-    def __init__(self, dim: int, num_scales: int, hidden: int = 128):
+    def __init__(self, dim: int, num_scales: int, hidden: int = 128, position_scale: bool = False):
         super().__init__()
         self.hidden = hidden
         self.query = mlp(3 * dim, hidden, hidden, zero_last=False)
         self.key = nn.Linear(dim, hidden)
         self.scale = mlp(3 * dim, hidden, num_scales, zero_last=False)
+        self.local_scale = nn.Parameter(torch.zeros(num_scales, dim)) if position_scale else None
+
+    def scale_logits(self, C, ctx, cell):
+        logits = self.scale(ctx)
+        if self.local_scale is not None:
+            local = C[torch.arange(len(cell), device=cell.device), cell]
+            logits = logits + F.linear(local, self.local_scale)
+        return logits
 
     def forward(self, C, ctx, visited, greedy: bool) -> Action:
         C, ctx = C.detach().float(), ctx.detach().float()
         logits = torch.einsum("bnh,bh->bn", self.key(C), self.query(ctx)).float() / math.sqrt(self.hidden)
         logits = logits.masked_fill(visited, -1e4)
         if greedy and not self.training:  # fast path: no distributions, no host sync (CUDA-graph safe)
-            return Action(logits.argmax(-1), self.scale(ctx).argmax(-1))
+            cell = logits.argmax(-1)
+            return Action(cell, self.scale_logits(C, ctx, cell).argmax(-1))
         cells = Categorical(logits=logits)
-        scales = Categorical(logits=self.scale(ctx).float())
-        if greedy:
-            cell, scale = cells.probs.argmax(-1), scales.probs.argmax(-1)
-        else:
-            cell, scale = cells.sample(), scales.sample()
+        cell = cells.probs.argmax(-1) if greedy else cells.sample()
+        scales = Categorical(logits=self.scale_logits(C, ctx, cell).float())
+        scale = scales.probs.argmax(-1) if greedy else scales.sample()
         return Action(cell, scale, cells.log_prob(cell) + scales.log_prob(scale), cells.entropy() + scales.entropy())
 
 
@@ -89,13 +97,14 @@ def saliency_action(sal, visited, scale: int) -> Action:
     return Action(cell, torch.full_like(cell, scale))
 
 
-def gt_action(box, parts, step: int, scales_px, img_size: int, grid: int) -> Action:
+def gt_action(box, parts, step: int, scales_px, image_hw, grid: int, exact: bool = False) -> Action:
     """Oracle / Stage-A teacher. Step 0: the object box at the smallest scale covering it.
     Later steps: a random visible part at a random scale (falls back to the box)."""
     B, dev = len(box), box.device
     centre = (box[:, :2] + box[:, 2:]) / 2
     if step == 0:
-        side = (box[:, 2:] - box[:, :2]).max(1).values * img_size
+        h, w = image_hw
+        side = torch.maximum((box[:, 2] - box[:, 0]) * w, (box[:, 3] - box[:, 1]) * h)
         scale = torch.searchsorted(scales_px.to(dev).float(), side.contiguous()).clamp(max=len(scales_px) - 1)
     else:
         vis = parts[..., 2] > 0
@@ -104,7 +113,7 @@ def gt_action(box, parts, step: int, scales_px, img_size: int, grid: int) -> Act
         centre = torch.where(vis.any(1, keepdim=True), part, centre)
         scale = torch.randint(len(scales_px), (B,), device=dev)
     ij = (centre * grid).long().clamp(0, grid - 1)
-    return Action(ij[:, 1] * grid + ij[:, 0], scale)
+    return Action(ij[:, 1] * grid + ij[:, 0], scale, centre=centre if exact else None)
 
 
 def covered_cells(box, cell, grid: int) -> torch.Tensor:

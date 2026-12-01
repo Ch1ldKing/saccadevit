@@ -11,6 +11,17 @@ datasets:
     torchvision: CIFAR100
     dest: input/datasets/cifar100
     check: {dir: input/datasets/cifar100/cifar-100-python, files: 3}
+  dota4k:
+    optional: true
+    dest: input/datasets/dota4k
+    check: {dir: input/datasets/dota4k/images/val, files: 109}
+  seadronessee:
+    optional: true                  # fetch explicitly: sv assets fetch --only seadronessee
+    url: https://huggingface.co/datasets/duyle2408/SeaDronesSee-zipped/resolve/b7a349d3de96d8858e4e4e4ae809fd6f12bb12f6/SeaDronesSee.tar.zst
+    val_url: https://raw.githubusercontent.com/Ben93kie/SeaDronesSee/8062b5df484bfeab7ebb8c039ca535dee05b6d8e/OD/evaluation%20of%20OD%20V2/required%20files/instances_val.json
+    dest: input/datasets/seadronessee
+    check: {dir: input/datasets/seadronessee/images/val, files: 1030}
+    train_check: {dir: input/datasets/seadronessee/images/train, files: 5800}
 
 weights:                            # timm checkpoints from the Hugging Face Hub
   vit_tiny_patch16_224.augreg_in21k_ft_in1k:

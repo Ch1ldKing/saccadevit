@@ -1,0 +1,7 @@
+_base_: b0_full.yaml
+model:
+  kind: saccade
+  policy: random
+train:
+  stage: a
+  init: output/dota4k-b0_full/seed${seed}/last.pt

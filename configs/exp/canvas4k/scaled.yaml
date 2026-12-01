@@ -1,0 +1,6 @@
+# Scale object and crop sides by the 2160/768 short-side ratio.
+_base_: fixations.yaml
+data:
+  target_px: [90, 158]
+model:
+  scales: [135, 180, 270, 360]

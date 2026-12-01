@@ -170,3 +170,50 @@ canvas768: ## T5: 768^2 canvas, fixed 32-56 px targets: B0, B0-native, stage A, 
 	for x in b0_full b0_native stage_a b5_ours; do $(SV) train $(E)/canvas768/$$x.yaml seed=$(SEED) $(ARGS) || exit 1; done
 	for x in b0_full b0_native b5_ours; do $(SV) eval $(E)/canvas768/$$x.yaml seed=$(SEED) $(ARGS) || exit 1; done
 	$(SV) sweep $(E)/canvas768/keep_sweep.yaml seed=$(SEED) $(ARGS)
+
+# ---------------------------------------------------------------- UHD experiments
+.PHONY: fixations_canvas4k fixations_sea4k train_sea4k
+fixations_canvas4k: ## paired first-look controls on held-out synthetic UHD scenes
+	$(SV) fixations $(E)/canvas4k/fixations.yaml seed=$(SEED) $(ARGS) --split test
+fixations_sea4k: ## swimmer presence and first-look coverage on labeled UHD validation
+	$(SV) fixations $(E)/sea4k/b5_ours.yaml seed=$(SEED) $(ARGS) --split val
+train_sea4k: ## train B0-224, Stage A, B5 and B0-448
+	for exp in b0_full stage_a b5_ours b0_448; do $(SV) train $(E)/sea4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: canvas4k_matrix canvas4k_latency
+canvas4k_matrix: ## frozen checkpoints on identical test indices and experimental crop budgets
+	for exp in reference768 fixations scaled tiled compact b0_full; do $(SV) fixations $(E)/canvas4k/$$exp.yaml seed=$(SEED) $(ARGS) --split test || exit 1; done
+canvas4k_latency: ## matched RTX graph replay and serial CPU-to-GPU timings
+	for exp in fixations compact tiled b0_full; do for b in 1 4; do $(SV) latency $(E)/canvas4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 $(ARGS) || exit 1; done; done
+
+.PHONY: fetch_sea4k evaluate_sea4k latency_sea4k
+fetch_sea4k: ## fetch and verify native UHD images and swimmer annotations
+	$(SV) assets fetch --only seadronessee
+evaluate_sea4k: ## all four held-out first-look and whole-image comparisons
+	for exp in b0_full b0_448 b5_ours tiled; do $(SV) fixations $(E)/sea4k/$$exp.yaml seed=$(SEED) $(ARGS) --split val || exit 1; done
+latency_sea4k: ## measured single and batched model time plus serial data pipeline
+	for exp in b0_full b0_448 b5_ours tiled; do for b in 1 4; do $(SV) latency $(E)/sea4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done; done
+.PHONY: sea4k_budget
+sea4k_budget: ## compare sequential, parallel and position-conditioned scales at K=1,2,3
+	$(SV) train $(E)/sea4k/local_scale.yaml seed=$(SEED) $(ARGS)
+	for exp in b5_ours parallel local_scale; do $(SV) eval $(E)/sea4k/$$exp.yaml seed=$(SEED) model.keep_ratio=0.5 $(ARGS) --split val || exit 1; done
+
+.PHONY: report_uhd
+report_uhd: ## regenerate UHD tables from saved per-run summaries
+	$(SV) report_uhd
+
+.PHONY: geometry_dota4k train_dota4k fixations_dota4k
+geometry_dota4k: ## geometry-only census on native DOTA validation coordinates
+	$(SV) dota-geometry $(E)/dota4k/b5_ours.yaml seed=$(SEED) $(ARGS) --split val
+train_dota4k: ## train image classifiers on the DOTA 4K pilot
+	for exp in b0_full stage_a b5_ours b0_448; do $(SV) train $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+fixations_dota4k: ## small-vehicle presence and first-look coverage on 4K-tier DOTA
+	for exp in b0_full b0_448 b5_ours tiled; do $(SV) fixations $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) --split val || exit 1; done
+
+.PHONY: latency_sea4k_multilook
+latency_sea4k_multilook: ## compare three-look sequential and parallel execution
+	for exp in b5_ours parallel; do for b in 1 4; do $(SV) latency $(E)/sea4k/$$exp.yaml seed=$(SEED) model.k_max=3 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done; done
+
+.PHONY: canvas4k_memory
+canvas4k_memory: ## eager peak memory and model time for standard and compact input
+	for exp in fixations compact; do for b in 1 4; do $(SV) latency $(E)/canvas4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.latency_batch=$$b eval.iters=10 eval.warmup=3 $(ARGS) || exit 1; done; done

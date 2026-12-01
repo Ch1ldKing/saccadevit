@@ -32,9 +32,10 @@ def _bicubic_matrix(n: int, size: int) -> torch.Tensor:
 
 
 class Canvas(Dataset):
-    def __init__(self, root, split: str, size: int, mean, std, val_frac: float = 0.1, distractors: int = 8, target_px=None):
+    def __init__(self, root, split: str, size: int, mean, std, val_frac: float = 0.1, distractors: int = 8, target_px=None,
+                 image_width: int | None = None):
         self.images, self.labels = cifar_split(root, split, val_frac)
-        self.size, self.distractors = size, distractors
+        self.size, self.width, self.distractors = size, image_width or size, distractors
         self.target_px = tuple(target_px) if target_px else (size // 16, size * 7 // 64)  # T5 fixes it in px
         self.train = split == "train"
         self._up = None  # bicubic as two matmuls, built lazily per worker
@@ -48,22 +49,23 @@ class Canvas(Dataset):
 
     def __getitem__(self, i):
         rng = np.random.default_rng(None if self.train else i)
-        S = self.size
+        H, W = self.size, self.width
         noise = torch.from_numpy(rng.random((3, 8, 8))).float()
         if self._up is None:
-            self._up = _bicubic_matrix(8, S)
-        canvas = (self._up @ noise @ self._up.T).clamp(0, 1) * 0.6 + 0.2
+            height = _bicubic_matrix(8, H)
+            self._up = (height, height if H == W else _bicubic_matrix(8, W))
+        canvas = (self._up[0] @ noise @ self._up[1].T).clamp(0, 1) * 0.6 + 0.2
         for _ in range(self.distractors):
             px = int(rng.integers(*self.target_px)) // 8 * 8
             j = int(rng.integers(len(self.labels)))
             d = _shuffle_blocks(self._patch(j, px), px // 4, rng)
-            x, y = rng.integers(0, S - px, size=2)
+            x, y = rng.integers(0, [W - px, H - px])
             canvas[:, y:y + px, x:x + px] = d
         px = int(rng.integers(*self.target_px))
-        x, y = (int(v) for v in rng.integers(0, S - px, size=2))
+        x, y = (int(v) for v in rng.integers(0, [W - px, H - px]))
         canvas[:, y:y + px, x:x + px] = self._patch(i, px)
         if self.train and rng.random() < 0.5:
-            canvas, x = canvas.flip(2), S - x - px
-        box = torch.tensor([x, y, x + px, y + px], dtype=torch.float) / S
+            canvas, x = canvas.flip(2), W - x - px
+        box = torch.tensor([x, y, x + px, y + px], dtype=torch.float) / torch.tensor([W, H, W, H])
         image = canvas.mul(255).round_().clamp_(0, 255).to(torch.uint8)  # normalised on device (Backbone.prep)
         return {"image": image, "label": int(self.labels[i]), "box": box, "parts": NO_PARTS}

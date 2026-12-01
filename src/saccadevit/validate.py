@@ -19,7 +19,7 @@ def validate_all() -> None:
             built[key] = sum(t.numel() for t in build_model(c.model).parameters()) / 1e6
         refs = [r for r in (c.train.init, c.eval.ckpt) if r and not r.startswith(c.out_dir)]
         for r in refs:
-            m = re.match(r"output/([^/]+)/seed\d+/best\.pt$", r)
+            m = re.match(r"output/([^/]+)/seed\d+/(?:best|last)\.pt$", r)
             assert m and m.group(1) in names, f"{p}: {r} is not produced by any experiment"
         print(f"ok {c.name:28s} {c.model.kind:8s} {built[key]:.2f}M  <- {', '.join(Path(r).parts[1] for r in refs) or '-'}")
     print(f"{len(paths)} configs valid")

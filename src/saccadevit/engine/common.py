@@ -32,8 +32,9 @@ def load_for_eval(cfg, dev):
     return model.to(dev).eval()
 
 
-def out_dir(cfg) -> Path:
+def out_dir(cfg, *, training=False) -> Path:
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    OmegaConf.save(cfg, out / "config.yaml")
+    if training or not (out / "config.yaml").exists():
+        OmegaConf.save(cfg, out / "config.yaml")
     return out
