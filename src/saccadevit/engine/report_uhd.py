@@ -44,7 +44,8 @@ def write(root=Path("output"), dest=Path("docs/UHD_RESULTS.md")):
                         diagnosis), "", "## Learned scale and number of looks", "",
              _table(["Experiment", "Seed", "Looks", "Accuracy %", "AP %"], budgets),
              "", "## Runtime", "", "Model time uses resident input. Serial pipeline time also includes dataset "
-             "rendering or decode, host assembly, and transfer. Peak allocated memory includes weights and input buffers. "
+             "rendering or decode, host assembly, and transfer. The four sampled batches are reused; this is a warm-cache serial measurement. "
+             "Peak allocated memory includes weights and input buffers. A dash omits earlier post-capture readings. "
              "Latency uses the policy's native scale choice; fixed-scale diagnostics above use the stated crop budget.",
              "", _table(["Experiment", "Seed", "Batch", "K", "Graph", "Model p50 ms", "Model p95 ms",
                          "Model img/s", "Peak MiB", "Serial p50 ms", "Serial p95 ms"], latency)]

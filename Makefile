@@ -217,3 +217,8 @@ latency_sea4k_multilook: ## compare three-look sequential and parallel execution
 .PHONY: canvas4k_memory
 canvas4k_memory: ## eager peak memory and model time for standard and compact input
 	for exp in fixations compact; do for b in 1 4; do $(SV) latency $(E)/canvas4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.latency_batch=$$b eval.iters=10 eval.warmup=3 $(ARGS) || exit 1; done; done
+
+.PHONY: sea4k_tiled_compact
+sea4k_tiled_compact: ## joint tiled proposal and compact input on the frozen Sea checkpoint
+	$(SV) fixations $(E)/sea4k/tiled_compact.yaml seed=$(SEED) $(ARGS) --split val
+	for b in 1 4; do $(SV) latency $(E)/sea4k/tiled_compact.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done

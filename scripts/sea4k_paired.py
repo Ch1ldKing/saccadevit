@@ -95,13 +95,18 @@ def run(args):
     for metric, samples, a, b in pairs:
         diff = samples[a] - samples[b]
         lo, hi = np.percentile(diff[1:], [2.5, 97.5])
-        lines.append(f"| {metric} | {a} | {b} | {diff[0]:+.2f} | [{lo:+.2f}, {hi:+.2f}] |")
+        digits = 4 if metric == "AP" else 2
+        lines.append(f"| {metric} | {a} | {b} | {diff[0]:+.{digits}f} | [{lo:+.{digits}f}, {hi:+.{digits}f}] |")
     lines += ["", f"The percentile intervals use {n_valid:,} of {args.resamples:,} paired draws "
               f"(NumPy bootstrap seed {args.bootstrap_seed}). Each draw samples {n_video} whole source videos with "
               "replacement and recomputes pooled frame AP, grouping tied scores at the same threshold. "
               "Draws with a single observed class are excluded from all paired contrasts. Hit rate uses positive "
               "frames and counts a hit when the crop covers at least 50% of the largest swimmer annotation. "
               "Each whole-image baseline supplies an image score and has no fixation prediction.", "",
+              "The hit contrast uses the model’s saved float32 coverage values and the inclusive 0.5 threshold. "
+              "Three oracle grid placements lie on the exact half-coverage boundary and round below it in model "
+              "evaluation. Those cases do not change the learned-policy contrast. The affected frame IDs and "
+              "crop arithmetic are recorded in [the geometry census](SEA4K_GEOMETRY.md).", "",
               "Twenty-four source videos contain only positive UHD frames, four contain only negative frames, and "
               "two contain both labels. The pooled AP depends on those clip proportions. The intervals quantify "
               "variation across source videos for these trained weights. Training seeds are fixed.", "",
