@@ -1,0 +1,13 @@
+# Equal crop scale and token count, study positions over one to three looks.
+_base_: b5_ours.yaml
+model:
+  pretrained: false          # all weights come from the frozen B5 checkpoint
+eval:
+  ckpt: output/dota4k-b5_ours/seed${seed}/last.pt
+  batch_size: 1
+  keep_ratio: 0.5
+  scale_index: 1
+  random_seeds: [0, 1, 2, 3, 4]
+data:
+  image_width: 3840
+  num_workers: 1

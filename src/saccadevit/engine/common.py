@@ -18,6 +18,12 @@ def device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+def disable_tf32(dev: torch.device) -> None:
+    if dev.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+
+
 def autocast(cfg, dev: torch.device):
     return torch.autocast(dev.type, dtype=torch.bfloat16, enabled=cfg.train.amp and dev.type == "cuda")
 

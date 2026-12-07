@@ -1,0 +1,3 @@
+_base_: policy_budget.yaml
+model:
+  coarse_tiles: 2

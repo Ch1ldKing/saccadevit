@@ -8,7 +8,7 @@ from .config import load_config
 def main() -> None:
     p = argparse.ArgumentParser(prog="sv")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("train", "eval", "fixations", "dota-geometry", "sweep", "latency"):
+    for name in ("train", "eval", "fixations", "dota-geometry", "policy-budget", "tome", "dota-runtime", "sweep", "latency"):
         s = sub.add_parser(name)
         s.add_argument("config")
         s.add_argument("overrides", nargs="*", help="OmegaConf dotlist, e.g. seed=1 train.epochs=5")
@@ -66,6 +66,14 @@ def main() -> None:
         from .engine.evaluate import run
 
         run(cfg, args.split)
+    elif args.cmd == "dota-runtime":
+        from .engine.dota_runtime import run
+
+        run(cfg)
+    elif args.cmd == "tome":
+        from .engine.tome_eval import run
+
+        run(cfg)
     elif args.cmd == "dota-geometry":
         from .engine.dota_geometry import run
 
@@ -74,6 +82,10 @@ def main() -> None:
         from .engine.fixations import run
 
         run(cfg, args.split)
+    elif args.cmd == "policy-budget":
+        from .engine.policy_budget import run
+
+        run(cfg)
     elif args.cmd == "sweep":
         from .engine.sweep import run
 

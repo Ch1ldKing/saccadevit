@@ -1,0 +1,7 @@
+# Same field of view and underlying scenes, crop side scales from 128 to 32 px.
+_base_: policy_budget.yaml
+data:
+  img_size: 540
+  image_width: 960
+model:
+  scales: [16, 32, 64, 128]

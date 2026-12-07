@@ -2,6 +2,8 @@
 
 Agreed scope (2026-11-24). Success means two things: **beat the baselines on small objects**, and give **a solid accuracy-vs-milliseconds trade-off**. Strict novelty is not required. The results of these experiments are logged in [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md).
 
+The conclusions below describe the original CUB and Canvas experiments. On the DOTA 4K validation cohort, B0-224 led the ten measured configurations in AP, batch-one latency and batch-four throughput on the shared RTX 6000 Ada. See [the hardware-matched real-image results](DOTA4K_HW02.md).
+
 ## Claims kept and dropped
 
 | Claim | Status | Why |

@@ -222,3 +222,35 @@ canvas4k_memory: ## eager peak memory and model time for standard and compact in
 sea4k_tiled_compact: ## joint tiled proposal and compact input on the frozen Sea checkpoint
 	$(SV) fixations $(E)/sea4k/tiled_compact.yaml seed=$(SEED) $(ARGS) --split val
 	for b in 1 4; do $(SV) latency $(E)/sea4k/tiled_compact.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done
+
+.PHONY: compare_dota_policy_budget
+compare_dota_policy_budget: ## matched local crop budgets at 960x540 and UHD
+	for exp in policy_budget_960 policy_budget policy_budget_tiled; do $(SV) policy-budget $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: setup_tome tome_dota4k
+setup_tome: ## install the official ToMe patch onto the existing locked timm runtime
+	$(UV) pip install --no-deps 'tome @ git+https://github.com/facebookresearch/ToMe.git@af95e4b1befa172dadccd8c81e223b10090f9579'
+tome_dota4k: ## evaluate paired dense/ToMe small-vehicle classification on DOTA validation
+	for exp in tome_224_960 tome_224 tome_448; do $(SV) tome $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: compare_dota_paired compare_resolution_paired validate_dota_gpu
+compare_dota_paired: ## paired scene-level AP and hit-rate intervals for the frozen DOTA policies
+	$(UV) run python scripts/dota_policy_paired.py $(ARGS)
+compare_resolution_paired: ## paired DOTA model comparisons and 768-to-UHD Canvas diagnosis
+	$(UV) run python scripts/paired_resolution_checks.py $(ARGS)
+validate_dota_gpu: ## run DOTA policies, baselines, timing and masking with persistent logs
+	bash scripts/run_dota_validation.sh
+
+.PHONY: runtime_dota4k
+runtime_dota4k: ## compare resident-UHD eager FP32 latency and throughput
+	for exp in runtime runtime_b4; do $(SV) dota-runtime $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: compare_dota_tiled mask_dota4k
+compare_dota_tiled: ## evaluate whether the tiled grid improves AP and cumulative hits
+	$(UV) run python scripts/dota_tiled_paired.py $(ARGS)
+mask_dota4k: ## test B0 with vehicle and matched background masks
+	$(UV) run python scripts/dota4k_masking.py $(ARGS)
+
+.PHONY: report_dota_hw
+report_dota_hw: ## regenerate the hardware-matched DOTA validation table
+	$(UV) run python scripts/report_dota_hw.py --root output/hw02_20261203 --dest docs/DOTA4K_HW02.md $(ARGS)
