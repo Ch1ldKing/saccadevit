@@ -2,6 +2,8 @@
 
 Agreed scope (2026-11-24). Success means two things: **beat the baselines on small objects**, and give **a solid accuracy-vs-milliseconds trade-off**. Strict novelty is not required. The results of these experiments are logged in [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md).
 
+The conclusions below describe the original CUB and Canvas experiments. On the DOTA 4K validation cohort, B0-224 led the ten measured configurations in AP, batch-one latency and batch-four throughput on the shared RTX 6000 Ada. See [the hardware-matched real-image results](DOTA4K_HW02.md).
+
 ## Claims kept and dropped
 
 | Claim | Status | Why |
@@ -56,3 +58,7 @@ Limits to state in the write-up:
 - Large CUB birds lose 2.3 pt.
 - At 768² only B0-224, B0-native and B5 were trained (no B5-par, no B4).
 - The canvas 512² checkpoints for B5-par seeds 1–2 were lost with PC48. Their results are kept.
+
+## T7: native UHD
+
+Measure first-look target coverage and conditional recognition at one fixed local budget. The 14×14 versus 28×28 proposal-grid comparison uses the same checkpoint. Separate changes in the oracle ceiling from the learned policy's ability to reach it. Record free-scale inference speed at batch 1 and 4, including serial pipeline time. See [the UHD experiment tables](UHD_RESULTS.md) and [experiment log](EXPERIMENT_LOG.md).

@@ -191,3 +191,13 @@ $$
 - **The coarse blocks** f₁..₂ stay frozen after Stage 0, so the context map C is fixed.
 - **The translator** (and the A6 scorer) are trained only through classification loss. There is no gaze or saliency supervision.
 - **The policy** never sees the label. The label enters only through the reward.
+
+## Native rectangular inputs
+
+For UHD runs, crop scales are source-image pixels. The action grid still covers the full frame. The ROI converts horizontal coordinates with W and vertical coordinates with H, including the patch location encoding. The whole-image action spans both axes. The published square-image checkpoints retain their original weights. A missing target disables the GT option in the Stage A teacher mixture.
+
+The fixed-budget diagnostic evaluates one look at a specified scale. It compares the learned position, a fixed center cell, the grid cell containing a labeled target center, and the continuous target center. Only the last two use annotations. For multi-instance positives the designated target is the largest valid box. The evaluator also measures coverage of any annotated target. Oracle classification rows on a binary dataset contain positives only.
+
+Two optional settings can be applied to a trained model. With `model.coarse_tiles=2`, the model retains the 224-pixel global pass and builds the proposal map from four 224-pixel views of a 448-pixel preview. Their shallow features give 28×28 candidate centers. With `model.compact_input=true`, uint8 inputs stay compact until the downsampled preview and the aligned crops are formed. Floating-point inputs already normalized by the dataset follow the standard path.
+
+The optional `model.position_scale` adds a zero-initialized linear projection of the selected cell feature to the global scale logits. At initialization the original and local scale distributions coincide. A dedicated Stage B run learns this residual with the same initialization, optimizer and data budget as standard B5. The free-scale K sweep evaluates its effect.

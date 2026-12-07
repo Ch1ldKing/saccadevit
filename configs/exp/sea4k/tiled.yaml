@@ -1,0 +1,6 @@
+# Same trained checkpoint; replace the first-look map at evaluation only.
+_base_: b5_ours.yaml
+model:
+  coarse_tiles: 2
+eval:
+  ckpt: output/sea4k-b5_ours/seed${seed}/last.pt

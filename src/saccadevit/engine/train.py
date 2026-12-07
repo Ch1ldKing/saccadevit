@@ -56,14 +56,15 @@ def run(cfg) -> None:
         return
     seed_all(cfg.seed)
     dev = device()
-    out = out_dir(cfg)
+    out = out_dir(cfg, training=True)
     model = build_model(cfg.model)
     if cfg.train.init:
         load_weights(model, cfg.train.init)
     model.to(dev)
     mean, std = model.backbone.norm_stats
     train_loader = build_loader(cfg, "train", mean, std)
-    val_loader = build_loader(cfg, "val", mean, std)
+    fixed_epochs = cfg.train.get("fixed_epochs", False)
+    val_loader = None if fixed_epochs else build_loader(cfg, "val", mean, std)
 
     groups = param_groups(model, cfg)
     opt = torch.optim.AdamW(groups, weight_decay=cfg.train.weight_decay)
@@ -89,15 +90,16 @@ def run(cfg) -> None:
             sched.step()
             for k, v in {"loss": loss, **logs}.items():
                 running[k] = running.get(k, 0.0) + v.detach()
-        val_acc = validate(model, val_loader, cfg, dev)
+        val_acc = validate(model, val_loader, cfg, dev) if val_loader is not None else None
         rec = {"epoch": epoch, "val_acc": val_acc, "time": time.time() - t0, **{k: float(v) / (step + 1) for k, v in running.items()}}
         print(json.dumps(rec))
         log.write(json.dumps(rec) + "\n")
         log.flush()
         ckpt = {"model": model.state_dict(), "cfg": OmegaConf.to_container(cfg), "epoch": epoch, "val_acc": val_acc}
         torch.save(ckpt, out / "last.pt")
-        if val_acc > best:
+        if val_acc is not None and val_acc > best:
             best = val_acc
             torch.save(ckpt, out / "best.pt")
-    (out / "done").write_text(f"best val acc {best:.4f}\n")
-    print(f"best val acc {best:.4f} -> {out / 'best.pt'}")
+    result = f"fixed {cfg.train.epochs} epochs -> last.pt" if fixed_epochs else f"best val acc {best:.4f} -> best.pt"
+    (out / "done").write_text(result + "\n")
+    print(result)

@@ -50,6 +50,7 @@ class Rollout:
     entropy: torch.Tensor | None  # (T, B)
     tokens: list[int]  # tokens fed to the ViT per look
     aux: float | torch.Tensor = 0.0  # mean scorer distillation loss per look
+    boxes: torch.Tensor | None = None  # (K,B,4) normalised xyxy, requested by diagnostics
 
 
 class SaccadeViT(nn.Module):
@@ -59,18 +60,25 @@ class SaccadeViT(nn.Module):
         D, self.grid = bb.dim, bb.grid
         self.coarse = CoarseLook(D, m.coarse_depth, m.num_classes)
         self.task = TaskEncoder(m.task, m.num_classes, D)
-        self.policy = LearnedPolicy(D, len(m.scales))
+        self.policy = LearnedPolicy(D, len(m.scales), position_scale=m.get("position_scale", False))
         self.glimpse = Glimpse(D, self.grid, m.translate, m.offset_pe, m.topk_sigma, m.topk_samples, m.select_distill, m.fuse_rest, m.select)
         self.agg = Aggregator(D, m.num_classes)
-        self.img_size = m.img_size
+        self.coarse_tiles = m.get("coarse_tiles", 1)
+        if self.coarse_tiles < 1:
+            raise ValueError("coarse_tiles must be positive")
+        self.grid *= self.coarse_tiles
+        self.compact_input = m.get("compact_input", False)
         self.num_scales = len(m.scales)
-        # side of each scale as a fraction of the image; last entry = whole image
-        self.register_buffer("sides", torch.tensor([*m.scales, m.img_size], dtype=torch.float) / m.img_size, persistent=False)
+        # Zero is a placeholder for the whole-frame action, resolved at crop time.
+        self.register_buffer("scales_px", torch.tensor([*m.scales, 0], dtype=torch.float), persistent=False)
         self.m = m
 
     # -- loop pieces -------------------------------------------------------------------
+    def prepare_input(self, img):
+        return img if self.compact_input else self.backbone.prep(img)
+
     def begin(self, img) -> State:
-        C, g, p0 = self.coarse(img, self.backbone)
+        C, g, p0 = self.coarse(img, self.backbone, self.coarse_tiles)
         visited = torch.zeros(C.shape[:2], dtype=torch.bool, device=C.device)
         return State(C, g, self.task(p0), self.agg.start(g), p0, visited)
 
@@ -80,30 +88,35 @@ class SaccadeViT(nn.Module):
             return self.policy(st.C, torch.cat([st.g, st.e, st.q], -1), st.visited, greedy)
         if policy == "random":
             return random_action(st.visited, self.num_scales)
-        if policy == "center":
+        if policy in ("center", "grid_center"):
             return full_view_action(B, self.grid, self.num_scales, dev)
         if policy == "saliency":
             if st.saliency is None:
-                st.saliency = spectral_residual(img, self.grid)
+                st.saliency = spectral_residual(self.backbone.prep(img), self.grid)
             return saliency_action(st.saliency, st.visited, self.m.saliency_scale)
-        if policy == "gt":
-            return gt_action(box, parts, t, self.sides[:-1] * self.img_size, self.img_size, self.grid)
+        if policy in ("gt", "gt_exact"):
+            return gt_action(box, parts, t, self.scales_px[:-1], img.shape[-2:], self.grid, exact=policy == "gt_exact")
         if policy == "mix":  # Stage-A teacher: per-sample draw of gt / random / full view
             options = [self.act(st, t, p, greedy, img, box, parts) for p in ("gt", "random", "center")]
-            pick = torch.multinomial(torch.tensor(list(self.m.mix_probs), device=dev).expand(B, -1), 1).squeeze(1)
+            probs = torch.tensor(list(self.m.mix_probs), device=dev, dtype=torch.float).expand(B, -1).clone()
+            valid = (box[:, 2:] > box[:, :2]).all(dim=1)
+            probs[:, 0] *= valid
+            # A gt-only teacher falls back to the full view on unlabelled/negative images.
+            probs[:, 2] += (probs.sum(dim=1) == 0).to(probs.dtype)
+            pick = torch.multinomial(probs, 1).squeeze(1)
             cell = torch.stack([o.cell for o in options], 1).gather(1, pick[:, None]).squeeze(1)
             scale = torch.stack([o.scale for o in options], 1).gather(1, pick[:, None]).squeeze(1)
             return Action(cell, scale)
         raise ValueError(policy)
 
-    def aim(self, st: State, a: Action) -> torch.Tensor:
+    def aim(self, st: State, a: Action, image_hw) -> torch.Tensor:
         """Box of an action; marks its cells visited (inhibition of return)."""
-        box = action_boxes(a.cell, self.sides[a.scale], self.grid)
+        box = self.aim_box(a, image_hw)
         st.visited = st.visited | covered_cells(box, a.cell, self.grid)
         return box
 
     def look(self, st: State, img, a: Action, keep_ratio: float, sec=_no_timer):
-        z, k, aux = self.glimpse(img, self.aim(st, a), keep_ratio, self.backbone, sec)
+        z, k, aux = self.glimpse(img, self.aim(st, a, img.shape[-2:]), keep_ratio, self.backbone, sec)
         st.aux = st.aux + aux
         with sec("aggregate"):
             st.e, logits = self.agg.step(st.e, z)
@@ -112,7 +125,7 @@ class SaccadeViT(nn.Module):
     def look_parallel(self, st: State, img, acts: list[Action], keep_ratio: float, sec=_no_timer):
         """F3: K boxes chosen up front -> one batched ViT pass over all K crops -> GRU in order."""
         B, k = len(img), len(acts)
-        boxes = torch.cat([self.aim_box(a) for a in acts])  # (K*B, 4), look-major
+        boxes = torch.cat([self.aim_box(a, img.shape[-2:]) for a in acts])  # (K*B, 4), look-major
         idx = torch.arange(B, device=img.device).repeat(k)
         z, n, aux = self.glimpse(img, boxes, keep_ratio, self.backbone, sec, img_idx=idx)
         st.aux = st.aux + aux * k
@@ -123,29 +136,38 @@ class SaccadeViT(nn.Module):
                 out.append(logits)
         return out, n
 
-    def aim_box(self, a: Action) -> torch.Tensor:
-        return action_boxes(a.cell, self.sides[a.scale], self.grid)
+    def aim_box(self, a: Action, image_hw) -> torch.Tensor:
+        h, w = image_hw
+        px = self.scales_px[a.scale]
+        sides = torch.stack([px / w, px / h], 1)
+        sides = torch.where((a.scale == self.num_scales)[:, None], 1.0, sides)
+        return action_boxes(a.cell, sides, self.grid, a.centre)
 
-    def plan(self, st: State, k: int, policy: str, greedy: bool, img, box=None, parts=None) -> list[Action]:
+    def plan(self, st: State, k: int, policy: str, greedy: bool, img, box=None, parts=None, scale_index=None) -> list[Action]:
         """F3: all K fixations from the coarse map alone (e stays e_0), with inhibition of return."""
         acts = []
         for t in range(k):
             a = self.act(st, t, policy, greedy, img, box, parts)
-            self.aim(st, a)
+            if scale_index is not None:
+                a.scale = torch.full_like(a.scale, scale_index)
+            self.aim(st, a, img.shape[-2:])
             acts.append(a)
         return acts
 
     # -- entry points ------------------------------------------------------------------
-    def forward(self, img, k=None, keep_ratio=None, policy=None, greedy=True, box=None, parts=None) -> Rollout:
+    def forward(self, img, k=None, keep_ratio=None, policy=None, greedy=True, box=None, parts=None,
+                scale_index=None, return_boxes=False) -> Rollout:
         """Exactly k looks for the whole batch (training and batched evaluation)."""
         k = self.m.k_max if k is None else k
         keep_ratio = self.m.keep_ratio if keep_ratio is None else keep_ratio
         policy = policy or self.m.policy
-        img = self.backbone.prep(img)
+        img = self.prepare_input(img)
         st = self.begin(img)
         logits, tokens = [st.p0], []
+        if scale_index is not None and not 0 <= scale_index <= self.num_scales:
+            raise ValueError(f"invalid scale_index {scale_index}")
         if self.m.parallel and k > 0:
-            acts = self.plan(st, k, policy, greedy, img, box, parts)
+            acts = self.plan(st, k, policy, greedy, img, box, parts, scale_index)
             outs, n = self.look_parallel(st, img, acts, keep_ratio)
             logits += outs
             tokens = [n] * k
@@ -153,6 +175,8 @@ class SaccadeViT(nn.Module):
             acts = []
             for t in range(k):
                 a = self.act(st, t, policy, greedy, img, box, parts)
+                if scale_index is not None:
+                    a.scale = torch.full_like(a.scale, scale_index)
                 out, n = self.look(st, img, a, keep_ratio)
                 logits.append(out)
                 tokens.append(n)
@@ -160,7 +184,8 @@ class SaccadeViT(nn.Module):
         stack = lambda xs: torch.stack(xs) if xs else None  # noqa: E731
         logps = [a.logp for a in acts if a.logp is not None]
         ents = [a.entropy for a in acts if a.entropy is not None]
-        return Rollout(torch.stack([x.float() for x in logits]), stack(logps), stack(ents), tokens, st.aux / max(k, 1))
+        boxes = stack([self.aim_box(a, img.shape[-2:]) for a in acts]) if return_boxes else None
+        return Rollout(torch.stack([x.float() for x in logits]), stack(logps), stack(ents), tokens, st.aux / max(k, 1), boxes)
 
     @torch.no_grad()
     def infer(self, img, tau: float, k=None, keep_ratio=None, policy=None, timer=None):
@@ -170,7 +195,7 @@ class SaccadeViT(nn.Module):
         k = self.m.k_max if k is None else k
         keep_ratio = self.m.keep_ratio if keep_ratio is None else keep_ratio
         policy = policy or self.m.policy
-        img = self.backbone.prep(img)
+        img = self.prepare_input(img)
         with sec("coarse"):
             st = self.begin(img)
         logits = st.p0
@@ -190,12 +215,12 @@ class SaccadeViT(nn.Module):
 
     # -- CUDA-graph pieces (F1): tensors in, tensors out, no host sync ------------------
     def g_begin(self, img):
-        st = self.begin(self.backbone.prep(img))
+        st = self.begin(self.prepare_input(img))
         return st.C, st.g, st.q, st.e, st.visited, st.p0.float()
 
     def g_step(self, img, C, g, q, e, visited, keep_ratio: float):
         st = State(C, g, q, e, None, visited)
-        img = self.backbone.prep(img)
+        img = self.prepare_input(img)
         logits, _ = self.look(st, img, self.act(st, 0, self.m.policy, True, img), keep_ratio)
         return st.e, st.visited, logits.float()
 

@@ -29,12 +29,15 @@ def cell_centers(grid: int, device) -> torch.Tensor:  # (N, 2) xy in [0, 1]
     return torch.stack([x.flatten(), y.flatten()], 1)
 
 
-def action_boxes(cell, side, grid: int) -> torch.Tensor:
-    """cell: (B,) index on the coarse grid; side: (B,) normalised crop side -> (B, 4) xyxy kept inside [0, 1]."""
+def action_boxes(cell, side, grid: int, centre=None) -> torch.Tensor:
+    """Clamp a crop inside the frame. side is a normalised side (B,) or width/height (B,2)."""
+    if centre is None:
+        centre = torch.stack([(cell % grid + 0.5) / grid, (cell // grid + 0.5) / grid], 1)
     half = (side / 2).clamp(max=0.5)
-    cx = ((cell % grid + 0.5) / grid).clamp(half, 1 - half)
-    cy = ((cell // grid + 0.5) / grid).clamp(half, 1 - half)
-    return torch.stack([cx - half, cy - half, cx + half, cy + half], 1)
+    if half.ndim == 1:
+        half = half[:, None]
+    centre = centre.clamp(half, 1 - half)
+    return torch.cat([centre - half, centre + half], 1)
 
 
 class PerturbedTopK(torch.autograd.Function):
@@ -116,6 +119,27 @@ def shift_patches(crop: torch.Tensor, offset: torch.Tensor) -> torch.Tensor:
     return F.grid_sample(crop, base + shift, mode="bilinear", padding_mode="border", align_corners=False)
 
 
+def compact_roi_align(img, box, idx, size):
+    """Aligned ROIAlign, sampling_ratio=2, on uint8 inputs. Convert only sampled pixels."""
+    h, w = img.shape[-2:]
+    centres = (torch.arange(2 * size, device=img.device) + 0.5) / (2 * size)
+    x1, y1, x2, y2 = box.float().unbind(1)
+    x = ((x1[:, None] + (x2 - x1)[:, None] * centres) * w - 0.5).clamp(0, w - 1)
+    y = ((y1[:, None] + (y2 - y1)[:, None] * centres) * h - 0.5).clamp(0, h - 1)
+    x0, y0 = x.long(), y.long()
+    x1, y1 = (x0 + 1).clamp_max(w - 1), (y0 + 1).clamp_max(h - 1)
+    wx, wy = (x - x0)[:, None, :, None], (y - y0)[:, :, None, None]
+    hwc = img.permute(0, 2, 3, 1)
+
+    def read(iy, ix):
+        return hwc[idx[:, None, None], iy[:, :, None], ix[:, None, :]].float()
+
+    upper = torch.lerp(read(y0, x0), read(y0, x1), wx)
+    lower = torch.lerp(read(y1, x0), read(y1, x1), wx)
+    samples = torch.lerp(upper, lower, wy).permute(0, 3, 1, 2)
+    return F.avg_pool2d(samples, 2)
+
+
 class Glimpse(nn.Module):
     def __init__(self, dim: int, grid: int, translate: bool, offset_pe: bool, sigma: float, samples: int,
                  distill: bool = False, fuse_rest: bool = False, select: str = "topk"):
@@ -146,16 +170,21 @@ class Glimpse(nn.Module):
         return out
 
     def forward(self, img, box, keep_ratio: float, bb: Backbone, sec, img_idx=None):
-        """img: (B, 3, S, S); box: (M, 4) normalised xyxy of image img_idx (default: box i on image i)
+        """img: (B, 3, H, W); box: (M, 4) normalised xyxy of image img_idx (default: box i on image i)
         -> (z (M, D), tokens fed to the ViT, scorer aux loss)."""
         N = self.grid**2
         # resize: render the crop at g x g patches so *all* its tokens fit the budget (foveal-style zoom)
         g = max(1, round((keep_ratio * N) ** 0.5)) if self.select == "resize" else self.grid
         with sec("crop"):
-            S = img.shape[-1]
+            h, w = img.shape[-2:]
             idx = torch.arange(len(box), device=box.device) if img_idx is None else img_idx
-            rois = torch.cat([idx[:, None].to(box.dtype), box * S], 1)
-            crop = roi_align(img, rois.to(img.dtype), g * (VIT_RES // self.grid), aligned=True, sampling_ratio=2)
+            size = g * (VIT_RES // self.grid)
+            if img.dtype == torch.uint8:
+                crop = (compact_roi_align(img, box, idx, size) - bb.mean) / bb.std
+            else:
+                x1, y1, x2, y2 = box.unbind(1)
+                rois = torch.stack([idx, x1 * w, y1 * h, x2 * w, y2 * h], 1)
+                crop = roi_align(img, rois.to(img.dtype), size, aligned=True, sampling_ratio=2)
             if self.translator is not None:
                 off = self.translator(crop)
                 crop = shift_patches(crop, off)
@@ -164,8 +193,9 @@ class Glimpse(nn.Module):
             x = bb.patchify(crop) + pos
             if self.offset_pe is not None:
                 x = x + self.offset_pe(off.flatten(2).transpose(1, 2))
-            side = (box[:, 2] - box[:, 0])[:, None, None]
-            xy = box[:, None, :2] + centers[None] * side
+            extent = (box[:, 2:] - box[:, :2])[:, None, :]
+            xy = box[:, None, :2] + centers[None] * extent
+            side = extent[..., :1]  # width in image units, as in existing checkpoints
             x = x + self.loc_pe(torch.cat([xy, side.expand(-1, xy.shape[1], 1)], -1).to(x.dtype))
             k = max(1, round(keep_ratio * x.shape[1]))
             aux = x.new_zeros((), dtype=torch.float) if self.training else 0.0  # float at inference: no kernel

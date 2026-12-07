@@ -1,0 +1,3 @@
+_base_: fixations.yaml
+model:
+  compact_input: true

@@ -1,0 +1,3 @@
+_base_: b0_full.yaml
+model:
+  vit_res: 448

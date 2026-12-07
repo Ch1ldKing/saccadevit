@@ -1,0 +1,3 @@
+_base_: fixations.yaml
+model:
+  coarse_tiles: 2

@@ -1,0 +1,5 @@
+# Equal-field-of-view low-resolution control on the same 109 validation scenes.
+_base_: tome_224.yaml
+data:
+  image_width: 960
+  img_size: 540

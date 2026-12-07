@@ -1,0 +1,8 @@
+_base_: stage_a.yaml
+model:
+  policy: learned
+train:
+  stage: b
+  lr: 3.0e-4
+  joint_lr_scale: 0.1
+  init: output/dota4k-stage_a/seed${seed}/last.pt

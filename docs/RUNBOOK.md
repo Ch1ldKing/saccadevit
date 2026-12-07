@@ -49,3 +49,39 @@ A reboot wipes home, so every booking starts from scratch. The link to it runs a
 3. Stream the checkpoints you need from hitcvsz4 through the Mac: `ssh hitcvsz4 'tar cf - output/...' | ssh newpc 'cd ~/saccadevit && tar xf -'` (~4 min per 24 MB).
 4. Run one queue in tmux. Every step checks a hard stop (`date +%H%M` in CST) at least 20 min before the booking ends.
 5. Before leaving: `rsync` results back (`*.json *.csv *.yaml done *.log`, never `latency_cpu*` from newpc, because its VM CPUs are not representative), plus any new `best.pt` you will need again.
+
+## Native UHD experiments
+
+Run `make canvas4k_matrix SEED=0` and `make canvas4k_latency SEED=0` after the Canvas 768 checkpoints are available. The synthetic comparison uses the same 512 CIFAR test indices, deterministic scenes, one look and 100 crop tokens. The scaled condition holds the target-to-short-side ratio fixed; switching from square to wide changes the horizontal ratio. The runs are resolution transfer from 768 training. Each diagnostic writes per-image NPZ, summary JSON, resolved YAML and a readable table under its own output directory.
+
+Run `make fetch_sea4k`, `make train_sea4k`, `make evaluate_sea4k` and `make latency_sea4k` for SeaDronesSee. Training uses 1,024 uniformly sampled official UHD training frames (fixed subset seed 0) and five predetermined epochs per stage. All stages use final checkpoints. Training and checkpoint selection do not consult the published validation set. Evaluation uses the labeled official validation split, restricted to native 3840×2160. AP uses image-level swimmer presence; the first-look coverage denominator is positive frames only.
+
+GPU timings report resident-input model p50/p95 separately from serial image creation or decode, stacking, host-to-device copy and model execution. The serial pipeline excludes training-loader overlap. Throughput is batch size divided by model p50. Synthetic pipeline timing includes procedural rendering. Graph and eager measurements should only be compared at matched precision and batch size.
+
+For DOTA v1.5, run `uv run sv assets fetch --only dota4k`, `make geometry_dota4k`, `make train_dota4k` and `make fixations_dota4k`. Acquisition verifies source dimensions and pins the FineDOTA revision. The native geometry census uses all qualifying official validation images. The RGB pilot uses 32 positive and 32 negative training images selected with seed 0 and evaluates all 109 eligible validation images. Difficult-only images are excluded from the binary classification cohort. RGB preprocessing fits the entire original image into 3840×2160 with aspect-preserving resizing and gray padding. Geometry measurements on native coordinates are in [DOTA4K_GEOMETRY.md](DOTA4K_GEOMETRY.md).
+
+`make sea4k_budget` evaluates free scale with one, two and three looks. It reuses sequential weights for parallel inference and trains the local-scale ablation from the same Stage A checkpoint. `make latency_sea4k_multilook` benchmarks that scheduling choice. `make canvas4k_memory` measures eager inference for both input representations.
+
+`uv run sv assets fetch --only dota4k` prepares the DOTA-v1.5 pilot. Run `make geometry_dota4k train_dota4k fixations_dota4k`. The geometry census uses native coordinates. The trained RGB classifiers use an aspect-preserving fit into a common UHD canvas. The fixed training cohort has 32 positive and 32 negative scenes. The validation cohort retains the eligible scene prevalence (difficult-only scenes excluded). Use `make report_uhd` to refresh the aggregate tables after syncing outputs.
+
+The profiler reuses four batches for these UHD runs. Serial decode timings therefore reflect the local cache, parser, CPU, host-to-device copies and GPU of this run. The eager compact-input comparison isolates allocation peaks by recording peak CUDA allocation over warmup and forward passes. CUDA graph rows with only post-capture memory counters omit the peak. Fixation rows and training runs retain per-example predictions or checkpoints in the ignored output tree.
+
+`make sea4k_tiled_compact` measures the combined 28×28 proposal map and compact input path on the same Sea checkpoint. The output contains the full first-look comparison and CUDA-graph timings at batch 1 and 4. Use `docs/SEA4K_PAIRED.md` for video-clustered uncertainty on the standard versus tiled proposal comparison.
+
+## DOTA policy budget and token merging
+
+`make compare_dota_policy_budget SEED=0` evaluates one frozen B5 checkpoint on the same 109 scenes at 960×540 and 3840×2160. Both resolutions use the 14×14 grid. A third UHD run enables the 28×28 tiled grid. Each run has learned, spectral-residual and five seeded random trajectories. Each trajectory yields predictions after one, two and three looks. Crop sides are 32 and 128 pixels respectively. Each look contributes 100 local patch tokens. The full-frame coarse pass is additional. Per-image scores and cumulative any-hit flags are in the `policy_budget.npz` next to each resolved configuration; the JSON records precision, device and checkpoint hash.
+
+`make setup_tome` installs the pinned official ToMe patch. `make tome_dota4k` evaluates it alongside each frozen B0 classifier on the UHD inputs, and against B0-224 on the 960×540 control. `make compare_dota_paired` recomputes paired intervals from saved scores. `make compare_dota_tiled` compares the two proposal grids. `make runtime_dota4k` measures complete eager forwards on four resident UHD scenes at batch sizes 1 and 4, with 12 warmup and 48 measured iterations per method. `make mask_dota4k ARGS="--device cuda"` evaluates the frozen B0 before and after masking annotated vehicles. `make compare_resolution_paired` checks the previous DOTA and Canvas predictions across resolutions.
+
+On the GPU server, stage the validation JPEGs, `val.json`, the three seed-0 `last.pt` files (`dota4k-b5_ours`, `dota4k-b0_full`, `dota4k-b0_448`) and the pinned ToMe package. Masking also uses the ten DOTA validation annotation pages under `input/datasets/dota4k/rows/`. The `prepare_dota4k.py` cache can supply them for an offline run. From the repository root run the detached suite with:
+
+```sh
+tmux new-session -d -s sv-dota-validation 'make validate_dota_gpu'
+```
+
+Every invocation creates its own timestamped directory in `output/logs/dota_validation/` with a suite log, a separate log for each comparison, and a final `exit_code` (0 on success). Reconnect with `tmux attach -t sv-dota-validation` or inspect the files after tmux exits. The outputs use the experiment names in `configs/exp/dota4k/`.
+
+The `hw02-shellhub` run used `/home/hw02/saccadevit-validation/20261203`. This host provides user-local tmux and has no system `make`. Its private tmux socket is `.bootstrap/tmux.sock` in that directory. The launcher runs `bash scripts/run_dota_validation.sh` with `UV` pointing to `.bootstrap/uv`; a local project cache and temporary directory keep dependencies under the same run directory. Both paths execute the same suite.
+
+Run `make report_dota_hw` after syncing the complete `output/` tree (checkpoints may be omitted) into `output/hw02_20261203/`. The Chinese table is saved in `docs/DOTA4K_HW02.md`.

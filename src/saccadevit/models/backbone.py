@@ -9,7 +9,7 @@ VIT_RES = 224
 
 
 def to_vit_res(img: torch.Tensor, res: int = VIT_RES) -> torch.Tensor:
-    if img.shape[-1] == res:
+    if img.shape[-2:] == (res, res):
         return img
     return F.interpolate(img, size=res, mode="bilinear", antialias=True, align_corners=False)
 
@@ -36,6 +36,22 @@ class Backbone(nn.Module):
         if img.dtype != torch.uint8:
             return img
         return (img.float() - self.mean) / self.std
+
+    def preview(self, img, res=VIT_RES):
+        """Resize normalised input or, for compact input, resize uint8 strips before normalisation."""
+        if img.dtype != torch.uint8:
+            return to_vit_res(img, res)
+        h, w = img.shape[-2:]
+        if (h, w) == (res, res):
+            return self.prep(img)
+        # Factor the separable antialiased resize to bound temporary float storage at UHD.
+        strips = []
+        for strip in img.split(128, dim=-2):
+            strips.append(F.interpolate(strip.float(), size=(strip.shape[-2], res),
+                                        mode="bilinear", antialias=True, align_corners=False))
+        small = F.interpolate(torch.cat(strips, dim=-2), size=(res, res), mode="bilinear",
+                              antialias=True, align_corners=False)
+        return (small - self.mean) / self.std
 
     @property
     def norm_stats(self):
@@ -66,7 +82,9 @@ class FullViT(nn.Module):
     def __init__(self, m):
         super().__init__()
         self.res = m.vit_res
+        self.compact_input = m.get("compact_input", False)
         self.backbone = Backbone(m.backbone, m.pretrained, m.num_classes, m.weights, m.vit_res)
 
     def forward(self, img):
-        return self.backbone.vit(to_vit_res(self.backbone.prep(img), self.res))
+        img = img if self.compact_input else self.backbone.prep(img)
+        return self.backbone.vit(self.backbone.preview(img, self.res))

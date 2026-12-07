@@ -1,0 +1,3 @@
+_base_: tiled.yaml
+model:
+  compact_input: true

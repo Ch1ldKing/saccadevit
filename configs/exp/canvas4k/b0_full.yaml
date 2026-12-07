@@ -1,0 +1,5 @@
+_base_: fixations.yaml
+model:
+  kind: full
+eval:
+  ckpt: output/canvas768-b0_full/seed${seed}/best.pt

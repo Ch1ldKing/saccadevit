@@ -1,0 +1,5 @@
+_base_: b5_ours.yaml
+model:
+  coarse_tiles: 2
+eval:
+  ckpt: output/dota4k-b5_ours/seed${seed}/last.pt

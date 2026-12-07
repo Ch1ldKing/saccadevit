@@ -1,6 +1,7 @@
 """End-to-end on fake CUB: every stage trains one epoch, evaluation and latency run."""
 
 import json
+from pathlib import Path
 
 import pytest
 import torch
@@ -48,3 +49,19 @@ def test_stages_chain(cfg, tmp_path):
     train.run(cfg("b5_par", f"train.init={a.out_dir}/best.pt"))
     train.run(cfg("b0_448"))
     assert json.loads((tmp_path / "b5_ours" / "summary_test.json").read_text())
+
+
+def test_fixed_epochs_never_selects_on_validation(cfg, monkeypatch):
+    config = cfg("b0_full", "train.fixed_epochs=true")
+    make_loader = train.build_loader
+
+    def train_split_only(config, split, mean, std):
+        assert split == "train"
+        return make_loader(config, split, mean, std)
+
+    monkeypatch.setattr(train, "build_loader", train_split_only)
+    train.run(config)
+    run = Path(config.out_dir)
+    assert (run / "last.pt").is_file()
+    assert not (run / "best.pt").exists()
+    assert json.loads((run / "metrics.jsonl").read_text())["val_acc"] is None

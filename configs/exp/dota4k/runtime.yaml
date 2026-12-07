@@ -1,0 +1,8 @@
+_base_: policy_budget.yaml
+eval:
+  device: cuda
+  half: false
+  graph: false
+  warmup: 12
+  iters: 48
+  cpu_threads: 2

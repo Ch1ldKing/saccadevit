@@ -170,3 +170,87 @@ canvas768: ## T5: 768^2 canvas, fixed 32-56 px targets: B0, B0-native, stage A, 
 	for x in b0_full b0_native stage_a b5_ours; do $(SV) train $(E)/canvas768/$$x.yaml seed=$(SEED) $(ARGS) || exit 1; done
 	for x in b0_full b0_native b5_ours; do $(SV) eval $(E)/canvas768/$$x.yaml seed=$(SEED) $(ARGS) || exit 1; done
 	$(SV) sweep $(E)/canvas768/keep_sweep.yaml seed=$(SEED) $(ARGS)
+
+# ---------------------------------------------------------------- UHD experiments
+.PHONY: fixations_canvas4k fixations_sea4k train_sea4k
+fixations_canvas4k: ## paired first-look controls on held-out synthetic UHD scenes
+	$(SV) fixations $(E)/canvas4k/fixations.yaml seed=$(SEED) $(ARGS) --split test
+fixations_sea4k: ## swimmer presence and first-look coverage on labeled UHD validation
+	$(SV) fixations $(E)/sea4k/b5_ours.yaml seed=$(SEED) $(ARGS) --split val
+train_sea4k: ## train B0-224, Stage A, B5 and B0-448
+	for exp in b0_full stage_a b5_ours b0_448; do $(SV) train $(E)/sea4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: canvas4k_matrix canvas4k_latency
+canvas4k_matrix: ## frozen checkpoints on identical test indices and experimental crop budgets
+	for exp in reference768 fixations scaled tiled compact b0_full; do $(SV) fixations $(E)/canvas4k/$$exp.yaml seed=$(SEED) $(ARGS) --split test || exit 1; done
+canvas4k_latency: ## matched RTX graph replay and serial CPU-to-GPU timings
+	for exp in fixations compact tiled b0_full; do for b in 1 4; do $(SV) latency $(E)/canvas4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 $(ARGS) || exit 1; done; done
+
+.PHONY: fetch_sea4k evaluate_sea4k latency_sea4k
+fetch_sea4k: ## fetch and verify native UHD images and swimmer annotations
+	$(SV) assets fetch --only seadronessee
+evaluate_sea4k: ## all four held-out first-look and whole-image comparisons
+	for exp in b0_full b0_448 b5_ours tiled; do $(SV) fixations $(E)/sea4k/$$exp.yaml seed=$(SEED) $(ARGS) --split val || exit 1; done
+latency_sea4k: ## measured single and batched model time plus serial data pipeline
+	for exp in b0_full b0_448 b5_ours tiled; do for b in 1 4; do $(SV) latency $(E)/sea4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done; done
+.PHONY: sea4k_budget
+sea4k_budget: ## compare sequential, parallel and position-conditioned scales at K=1,2,3
+	$(SV) train $(E)/sea4k/local_scale.yaml seed=$(SEED) $(ARGS)
+	for exp in b5_ours parallel local_scale; do $(SV) eval $(E)/sea4k/$$exp.yaml seed=$(SEED) model.keep_ratio=0.5 $(ARGS) --split val || exit 1; done
+
+.PHONY: report_uhd
+report_uhd: ## regenerate UHD tables from saved per-run summaries
+	$(SV) report_uhd
+
+.PHONY: geometry_dota4k train_dota4k fixations_dota4k
+geometry_dota4k: ## geometry-only census on native DOTA validation coordinates
+	$(SV) dota-geometry $(E)/dota4k/b5_ours.yaml seed=$(SEED) $(ARGS) --split val
+train_dota4k: ## train image classifiers on the DOTA 4K pilot
+	for exp in b0_full stage_a b5_ours b0_448; do $(SV) train $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+fixations_dota4k: ## small-vehicle presence and first-look coverage on 4K-tier DOTA
+	for exp in b0_full b0_448 b5_ours tiled; do $(SV) fixations $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) --split val || exit 1; done
+
+.PHONY: latency_sea4k_multilook
+latency_sea4k_multilook: ## compare three-look sequential and parallel execution
+	for exp in b5_ours parallel; do for b in 1 4; do $(SV) latency $(E)/sea4k/$$exp.yaml seed=$(SEED) model.k_max=3 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done; done
+
+.PHONY: canvas4k_memory
+canvas4k_memory: ## eager peak memory and model time for standard and compact input
+	for exp in fixations compact; do for b in 1 4; do $(SV) latency $(E)/canvas4k/$$exp.yaml seed=$(SEED) model.k_max=1 eval.latency_batch=$$b eval.iters=10 eval.warmup=3 $(ARGS) || exit 1; done; done
+
+.PHONY: sea4k_tiled_compact
+sea4k_tiled_compact: ## joint tiled proposal and compact input on the frozen Sea checkpoint
+	$(SV) fixations $(E)/sea4k/tiled_compact.yaml seed=$(SEED) $(ARGS) --split val
+	for b in 1 4; do $(SV) latency $(E)/sea4k/tiled_compact.yaml seed=$(SEED) model.k_max=1 eval.graph=true eval.latency_batch=$$b eval.iters=30 eval.warmup=10 $(ARGS) || exit 1; done
+
+.PHONY: compare_dota_policy_budget
+compare_dota_policy_budget: ## matched local crop budgets at 960x540 and UHD
+	for exp in policy_budget_960 policy_budget policy_budget_tiled; do $(SV) policy-budget $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: setup_tome tome_dota4k
+setup_tome: ## install the official ToMe patch onto the existing locked timm runtime
+	$(UV) pip install --no-deps 'tome @ git+https://github.com/facebookresearch/ToMe.git@af95e4b1befa172dadccd8c81e223b10090f9579'
+tome_dota4k: ## evaluate paired dense/ToMe small-vehicle classification on DOTA validation
+	for exp in tome_224_960 tome_224 tome_448; do $(SV) tome $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: compare_dota_paired compare_resolution_paired validate_dota_gpu
+compare_dota_paired: ## paired scene-level AP and hit-rate intervals for the frozen DOTA policies
+	$(UV) run python scripts/dota_policy_paired.py $(ARGS)
+compare_resolution_paired: ## paired DOTA model comparisons and 768-to-UHD Canvas diagnosis
+	$(UV) run python scripts/paired_resolution_checks.py $(ARGS)
+validate_dota_gpu: ## run DOTA policies, baselines, timing and masking with persistent logs
+	bash scripts/run_dota_validation.sh
+
+.PHONY: runtime_dota4k
+runtime_dota4k: ## compare resident-UHD eager FP32 latency and throughput
+	for exp in runtime runtime_b4; do $(SV) dota-runtime $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+
+.PHONY: compare_dota_tiled mask_dota4k
+compare_dota_tiled: ## evaluate whether the tiled grid improves AP and cumulative hits
+	$(UV) run python scripts/dota_tiled_paired.py $(ARGS)
+mask_dota4k: ## test B0 with vehicle and matched background masks
+	$(UV) run python scripts/dota4k_masking.py $(ARGS)
+
+.PHONY: report_dota_hw
+report_dota_hw: ## regenerate the hardware-matched DOTA validation table
+	$(UV) run python scripts/report_dota_hw.py --root output/hw02_20261203 --dest docs/DOTA4K_HW02.md $(ARGS)

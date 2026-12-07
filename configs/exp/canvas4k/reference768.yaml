@@ -1,0 +1,4 @@
+_base_: fixations.yaml
+data:
+  img_size: 768
+  image_width: 768

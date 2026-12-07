@@ -18,6 +18,12 @@ def device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+def disable_tf32(dev: torch.device) -> None:
+    if dev.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
+
+
 def autocast(cfg, dev: torch.device):
     return torch.autocast(dev.type, dtype=torch.bfloat16, enabled=cfg.train.amp and dev.type == "cuda")
 
@@ -32,8 +38,9 @@ def load_for_eval(cfg, dev):
     return model.to(dev).eval()
 
 
-def out_dir(cfg) -> Path:
+def out_dir(cfg, *, training=False) -> Path:
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    OmegaConf.save(cfg, out / "config.yaml")
+    if training or not (out / "config.yaml").exists():
+        OmegaConf.save(cfg, out / "config.yaml")
     return out
