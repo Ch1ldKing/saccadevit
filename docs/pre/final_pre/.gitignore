@@ -1,0 +1,3 @@
+# Full CIFAR-100 test split, re-downloadable; only needed to regenerate the Canvas and CIFAR tiles.
+assets/web/cifar100_test.npz
+assets/web/cifar100_test.parquet
