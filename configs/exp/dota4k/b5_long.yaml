@@ -1,0 +1,4 @@
+# Stage B ten times longer than b5_ours (50 epochs = 400 steps), so the policy can leave uniform. Reward only.
+_base_: b5_ours.yaml
+train:
+  epochs: 50

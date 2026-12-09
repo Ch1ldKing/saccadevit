@@ -1,0 +1,4 @@
+# Tiled 28x28 protocol of policy_budget_tiled with the b5_long_cov05 checkpoint.
+_base_: policy_budget_tiled.yaml
+eval:
+  ckpt: output/dota4k-b5_long_cov05/seed${seed}/last.pt

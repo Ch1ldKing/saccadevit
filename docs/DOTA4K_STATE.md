@@ -93,7 +93,7 @@ The following are **not** yet supported: that the coverage reward improves hits 
 ## 5. Open problems
 
 1. **The rebuilt chain is weaker than the first round.** Tiled K=3 AP is 80.7% (rebuilt) vs 90.9% (first round), and saliency positions on the two weight sets drop from 89.4% to 81.4%. The gap sits in the recogniser (Stage A/B weights), not in the positions. Possible causes are the Stage-A teacher's random draws, a train-split difference that can't be checked, and single-seed variance after 40 steps. The chain also still starts from the Tier-1 B0 checkpoint.
-2. **Every stage trains for only 40 steps.** In Stage B the policy stays near uniform: entropy goes from 6.64 to 6.48 nats, against 6.67 for uniform over 196 cells × 4 scales. Neither reward has room to act. B0 and Stage A get the same 40 steps.
+2. **Every stage trains for only 40 steps.** In Stage B the policy stays near uniform: entropy goes from 6.64 to 6.48 nats, against 6.66 for uniform over 196 cells × 4 scales. Neither reward has room to act. B0 and Stage A get the same 40 steps.
 3. **19 positives are too few.** One scene changes the hit rate by 5.3 points and AP intervals are about ±10 pp. Seeds reduce training noise but not this evaluation noise; only more positive scenes reduce that.
 4. **The image-level label can be solved without the vehicles** (point 2 of section 4). A policy rewarded only by log p(y) has no reason to look at vehicles. That is why the coverage term exists, but it uses box labels.
 5. **Hit definition.** Coverage ≥ 50% of any non-difficult box treats a scene with 500 vehicles the same as one with a single vehicle. It also says nothing about which vehicle is covered.

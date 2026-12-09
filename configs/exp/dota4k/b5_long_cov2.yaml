@@ -1,0 +1,5 @@
+# b5_long with the target-coverage reward, gamma = 2.0, scored at the 128 px evaluation crop.
+_base_: b5_long.yaml
+train:
+  coverage_weight: 2.0
+  coverage_scale: 1

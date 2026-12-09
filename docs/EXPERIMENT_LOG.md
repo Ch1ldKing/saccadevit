@@ -344,7 +344,7 @@ Stage B got a target-coverage term (`train.coverage_weight` = 1, scored at the 1
 - **Against its same-Stage-A control**, coverage raised hits from 2/19 to 5/19 (4 scenes only coverage hit, 1 only the control hit; exact McNemar p = 0.375). The gain also shows at K = 1 (3 vs 1) and K = 2 (5 vs 1). The AP change is −0.10 pp (paired 95% interval −10.08 to +8.53).
 - **Against the first round**, coverage matches the learned hit count (5/19) and stays below saliency (10/19). Its AP is 10.26 pp under first-round learned (−23.25 to +2.78) and 8.77 pp under saliency (−24.32 to +7.26).
 - **The AP gap comes from the retrained recognizer, not the reward.** Saliency positions on the rerun checkpoint give the same 10/19 hits as in the first round but 81.42% AP instead of 89.38%. So the new Stage A/B classifier is weaker; the original checkpoint could not be reproduced.
-- **The policy barely leaves uniform.** Stage B is 40 steps (5 × 8). Policy entropy falls only from 6.64 to 6.48 nats (uniform over 196 cells × 4 scales is 6.67) in both arms. The training coverage log is noisy (0.24, 0.29, 0.43, 0.22, 0.28 per epoch).
+- **The policy barely leaves uniform.** Stage B is 40 steps (5 × 8). Policy entropy falls only from 6.64 to 6.48 nats (uniform over 196 cells × 4 scales is 6.66) in both arms. The training coverage log is noisy (0.24, 0.29, 0.43, 0.22, 0.28 per epoch).
 - **Latency is unchanged**: same architecture, so 15.87 vs 15.89 ms. B0-224 times 3.03 ms here vs 4.38 ms in the shared-load round on 2026-12-03.
 
 Run with `make ablate_dota_coverage SEED=0` (hw02 has no make; `.bootstrap/run_coverage.sh` runs the same steps). The raw output is in `output/hw02_20261209_coverage/`.
