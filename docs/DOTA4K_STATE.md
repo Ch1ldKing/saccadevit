@@ -6,7 +6,7 @@ This page records where the DOTA 4K small-vehicle study stands after the newpc t
 
 ## 0. Full-scale results (2026-12-09, hw02, seeds 0–2)
 
-Protocol: RUNBOOK "Full-scale DOTA"; generated tables: [DOTA_FULL.md](DOTA_FULL.md). Every eligible DOTA v1.5 image is used. Train has 1,093 scenes and val 122 (held out from the DOTA train split, used only to keep `best.pt` by AP). Test has 394 DOTA validation scenes (211 positive). The test set's 4K-tier stratum (109 scenes, 19 positive) is exactly the pilot test set. Training budget: chain = 10 + 10 + 10 epochs; full-image baselines 30 epochs.
+Protocol: RUNBOOK "Full-scale DOTA"; generated tables: [DOTA_FULL.md](DOTA_FULL.md). Every eligible DOTA v1.5 image is in the manifests. The train manifest has 1,093 scenes, of which the loader uses a fixed 1,024-scene subset (`data.train_limit: 1024` from `sea4k/b0_full.yaml`, seed 0, identical for every run and seed). Val has 122 (held out from the DOTA train split, used only to keep `best.pt` by AP). Test has 394 DOTA validation scenes (211 positive). The test set's 4K-tier stratum (109 scenes, 19 positive) is exactly the pilot test set. Training budget: chain = 10 + 10 + 10 epochs; full-image baselines 30 epochs.
 
 | Method (test, K = 3 for B5) | Test AP % | 4K-tier AP % | Hits on positives |
 |---|---|---|---|

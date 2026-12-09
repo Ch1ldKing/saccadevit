@@ -1,5 +1,6 @@
 # Full-scale DOTA v1.5 small-vehicle presence (scripts/prepare_dota4k.py --protocol full):
-# train 1,093 / val 122 scenes from the DOTA train split (stratified, split seed 0), test = 394 DOTA validation scenes.
+# train manifest 1,093 / val 122 scenes from the DOTA train split (stratified, split seed 0), test = 394 DOTA validation scenes.
+# The loader trains on a fixed 1,024-scene subset of the manifest (data.train_limit: 1024 from sea4k/b0_full.yaml, seed 0).
 # Unlike the 64-scene pilot, every run keeps best.pt by validation AP. B0-224, 10 epochs (1,360 steps); init of the chain.
 _base_: ../dota4k/b0_full.yaml
 data:
