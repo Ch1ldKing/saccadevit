@@ -1,6 +1,6 @@
 # DOTA 4K: current state (2026-12-09)
 
-This page records where the DOTA 4K small-vehicle study stands after the newpc training state was lost. From now on the baseline is whatever can be rebuilt on `hw02` from this repository. Earlier numbers are kept only as reference. Hand-written results for each run are in [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md); the method itself is defined in [MODEL.md](MODEL.md).
+This page records where the DOTA 4K small-vehicle study stands after the newpc training state was lost. The reference baseline is now the **Tier 3** chain: rebuilt entirely on `hw02` from this repository, over three seeds. Earlier numbers are kept only as reference. Hand-written results for each run are in [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md); the method itself is defined in [MODEL.md](MODEL.md).
 
 ## What survives, what is lost
 
@@ -11,7 +11,8 @@ This page records where the DOTA 4K small-vehicle study stands after the newpc t
 | First-round checkpoints `dota4k-b0_full`, `dota4k-b0_448`, `dota4k-b5_ours` (seed 0) | kept, evaluation only; cannot be retrained to the same weights | hw02 `~/saccadevit-validation/20261203/output/`; copy with SHA-256 in `output/hw02_first_round/` |
 | First-round predictions and timings (2026-12-03, hw02) | kept | same two places |
 | DOTA validation images and `val.json` (109 scenes) | kept | hw02 `20261203/input/datasets/dota4k/` |
-| Train split (64 scenes) | rebuilt on 2026-12-09 with `scripts/prepare_dota4k.py` | hw02 `20261209-coverage/input/`, local `input/datasets/dota4k/` |
+| Train split (64 scenes) | rebuilt on 2026-12-09 with `scripts/prepare_dota4k.py` | hw02 `clean/input/`, local `input/datasets/dota4k/` |
+| Tier 3 clean chain: all checkpoints, predictions, logs (seeds 0–2) | kept | hw02 `~/saccadevit-validation/clean/` (code revision in `REVISION`); copy with SHA-256 in `output/hw02_clean/` |
 
 The rebuilt train split comes from the pinned mirror revision and the script's fixed seed (`random.Random(0)`, 32 positives + 32 negatives). It should equal the lost copy, but there is nothing left to check it against.
 
@@ -26,14 +27,14 @@ One ViT-Ti/16 (12 blocks, width 192, ImageNet-21k→1k weights) serves every cal
 3. **Look (M3).** The crop is resampled to 10×10 patches (`keep_ratio 0.5` → 100 tokens), shifted by the patch translator and passed through all 12 blocks.
 4. **Accumulate (M4).** A GRU updates the evidence after each look; a linear head gives pₜ. K = 3 looks, no early stop (τ = 0).
 
-**Training chain**, all at batch 8 for 5 epochs over the 64 train scenes (8 steps per epoch, **40 optimiser steps per stage**), AdamW, lr 3e-4, cosine with 1 warm-up epoch, bf16:
+**Training chain.** Batch 8 over the 64 train scenes (8 steps per epoch); AdamW, lr 3e-4, cosine with 1 warm-up epoch, bf16. The default is 5 epochs = **40 optimiser steps per stage**. The `_long` configs use 60 epochs for B0 (480 steps) and 50 epochs for Stage B (400 steps).
 
 | Stage | Config | Init | Objective | What moves |
 |---|---|---|---|---|
 | 0: B0 | `dota4k/b0_full` (`b0_448` at 448²) | ImageNet weights | CE on the whole frame resized to 224² | everything |
 | A | `dota4k/stage_a` | B0 | CE after each look; fixations from a teacher mix (GT box 0.4, random 0.4, whole frame 0.2); k ~ U{1..3}, ρ ~ U[0.1, 1]; + 0.5 · coarse CE | M1 head, M3, M4, blocks 3–12 at 0.1×; policy frozen |
 | B: B5 | `dota4k/b5_ours` | Stage A | REINFORCE, reward r_t = log pₜ(y) − log pₜ₋₁(y); batch-mean baseline; entropy 0.01; + CE | policy at 1×; M1/M3/M4 at 0.1×; blocks 3–12 at 0.01× |
-| B + coverage | `dota4k/b5_coverage` | Stage A | as B, plus γ · (gain in the best fraction of any vehicle box inside the 128 px crops so far), γ = 1 | as B |
+| B + coverage | `dota4k/b5_coverage`, `b5_long_cov{05,1,2}` | Stage A | as B, plus γ · (gain in the best fraction of any vehicle box inside the 128 px crops so far) | as B |
 
 The coverage term uses box labels; the default Stage-B reward uses only the image label.
 
@@ -57,18 +58,37 @@ Evaluated on hw02 on 2026-12-03 ([DOTA4K_HW02.md](DOTA4K_HW02.md)). That timing 
 | B5 learned, tiled 28×28, K=3 | 90.87 | 2/4/5 | 16.09 [15.89] | 249.2 [252] |
 | B5 saliency, tiled 28×28, K=3 | 89.38 | 3/8/10 | 15.73 [15.52] | 249.8 [257] |
 
-### Tier 2: rebuilt on hw02 (2026-12-09, seed 0)
+### Tier 2: Stage A rebuilt on hw02 from the Tier-1 B0 (2026-12-09, seed 0; superseded by Tier 3)
 
-Stage A was retrained on hw02 from the Tier-1 B0-224 checkpoint, so this chain still starts from one non-reproducible checkpoint. Both Stage-B arms share that Stage A.
+| Method (tiled 28×28) | AP % K=1/2/3 | Hits K=1/2/3 |
+|---|---|---|
+| B5 learned (`b5_ours_rerun`) | 66.26 / 74.95 / 80.71 | 1 / 1 / 2 |
+| B5 + coverage, γ = 1 (`b5_coverage`) | 69.39 / 77.19 / 80.62 | 3 / 5 / 5 |
+| Saliency positions, same weights | 73.33 / 80.38 / 81.42 | 3 / 8 / 10 |
 
-| Method (tiled 28×28) | AP % K=1/2/3 | Hits K=1/2/3 | p50 ms (b1) |
-|---|---|---|---|
-| B5 learned (`b5_ours_rerun`) | 66.26 / 74.95 / 80.71 | 1 / 1 / 2 | 15.88 |
-| B5 + coverage, γ = 1 (`b5_coverage`) | 69.39 / 77.19 / 80.62 | 3 / 5 / 5 | 15.87 |
-| Saliency positions, `b5_ours_rerun` weights | 73.33 / 80.38 / 81.42 | 3 / 8 / 10 | 15.52 |
-| Random positions, `b5_ours_rerun` weights (mean of 5) | – / – / 67.55 | – / – / 4.0 | — |
+### Tier 3: clean baseline, rebuilt entirely on hw02 (2026-12-09, seeds 0, 1, 2)
 
-Coverage vs its control at K=3: AP −0.10 pp (paired 95% interval −10.08 to +8.53); hits 5 vs 2 (4 discordant for coverage, 1 against; exact McNemar p = 0.375).
+Every checkpoint is trained on hw02 from ImageNet weights: B0 → Stage A → Stage B, per seed. Values are mean ± SD over the three seeds; hits are pooled over seeds (out of 57 = 3 × 19). The full generated report is [DOTA4K_SWEEP.md](DOTA4K_SWEEP.md). Latency is weight-independent, so it is taken from the idle-GPU timing in Tier 1 (brackets).
+
+| Method | Training steps | AP % (K=3 for B5) | Hits K=3, pooled | p50 ms (b1) |
+|---|---|---|---|---|
+| B0-224 | 40 | 80.20 ± 11.85 | — | 3.03 |
+| **B0-224** | 480 | **89.33 ± 2.51** | — | 3.03 |
+| ToMe-224 (r = 13) | 480 | 91.32 ± 4.08 | — | 10.30 |
+| B0-448 | 480 | 85.93 ± 3.33 | — | 3.02 |
+| ToMe-448 (r = 52) | 480 | 85.76 ± 3.75 | — | 10.24 |
+| B5 learned, γ = 0 | 40 + 40 + 40 | 78.04 ± 10.57 | 11/57 | 15.88 |
+| B5 learned, γ = 1 | 40 + 40 + 40 | 75.07 ± 13.39 | 14/57 | 15.87 |
+| **B5 learned, γ = 0** | 40 + 40 + 400 | **92.77 ± 3.30** | 11/57 | 15.88 |
+| B5 learned, γ = 0.5 | 40 + 40 + 400 | 92.71 ± 3.00 | 16/57 | 15.87 |
+| B5 learned, γ = 1 | 40 + 40 + 400 | 93.59 ± 4.49 | 17/57 | 15.87 |
+| **B5 learned, γ = 2** | 40 + 40 + 400 | **93.04 ± 0.88** | **20/57** | 15.87 |
+| Saliency positions, on the 400-step weights | — | 90.02 – 91.96 | 30/57 | 15.52 |
+| Random positions, on the 400-step weights (5 draws) | — | 83.92 – 84.47 | 12/57 (mean) | — |
+
+- **Coverage weight vs γ = 0 at 400 steps:** ΔAP −0.06 / +0.82 / +0.27 pp for γ = 0.5 / 1 / 2, each with a 95% scene-bootstrap interval of about ±5 pp. Hits gained / lost: 8/3, 11/5, 11/2 (pooled sign test p = 0.23, 0.21, 0.022).
+- **400-step B5 vs 480-step B0-224:** +3.4 to +4.3 pp mean over seeds. All 12 per-seed differences are positive (+1.1 to +6.7), but every scene-bootstrap interval includes zero (e.g. γ = 2: +3.71 [−2.34, +10.43]).
+- **Policy entropy after Stage B:** 6.50 nats at 40 steps; 4.74 / 4.49 / 4.09 / 3.89 at 400 steps for γ = 0 / 0.5 / 1 / 2 (uniform is 6.66).
 
 ## 3. Test dataset and evaluation settings
 
@@ -83,26 +103,31 @@ Coverage vs its control at K=3: AP −0.10 pp (paired 95% interval −10.08 to +
 
 ## 4. What the reproducible evidence supports
 
-1. **On DOTA 4K presence, no saccade variant beats B0-224 on accuracy or speed.** B0-224 has the highest AP (92.03%) and the lowest batch-1 latency (3.03 ms idle). Three tiled looks cost about 15.9 ms, roughly 5× B0-224. This holds for every checkpoint evaluated.
-2. **AP here does not measure localisation.** Masking every annotated vehicle on the positives leaves B0-224 at 19/19 recall and 91.81% AP ([DOTA4K_MASKING.md](DOTA4K_MASKING.md)). Scene context is enough to answer the image-level question.
-3. **Hit rate and AP move independently.** The same positions give very different AP on different weights: saliency gets 10/19 hits on both B5 checkpoints, but 89.38% AP on the first-round weights and 81.42% on the rebuilt ones. Saliency positions depend only on the image, so the equal hit count is by construction.
-4. **Latency depends on the number of looks and the grid, not on the reward.** All B5 checkpoints time identically (15.87–15.89 ms at K=3 tiled).
+Supported by the Tier 3 chain (three seeds, fully rebuildable):
 
-The following are **not** yet supported: that the coverage reward improves hits (one seed, p = 0.375); that any learned policy beats saliency or random positions on hits; and any AP difference between B5 variants (intervals span about ±10 pp).
+1. **No speed advantage on DOTA 4K presence.** Three tiled looks cost about 15.9 ms at batch 1, roughly 5× B0-224 (3.0 ms). Latency depends on looks and grid, not on weights or reward.
+2. **Training length dominates AP, through the recogniser rather than the policy.** Going from 40 to 400 Stage-B steps raises learned K=3 AP from 78.0 ± 10.6% to 92.8 ± 3.3%. Saliency and random positions on the same weights rise just as much (76 → 90%, 72 → 84%).
+3. **40-step training is too noisy to compare anything.** B0-224 alone spans 67.4–90.8% AP across seeds; at 480 steps it spans 87.1–92.0%. This explains the Tier-2 "drop", and the first round's 92.03% was a favourable seed.
+4. **The label-only reward does not learn to find vehicles.** With γ = 0, learned positions hit 11/57, the same as random positions (about 12/57), even after 400 steps of real policy learning (entropy 6.50 → 4.74).
+5. **AP here does not measure localisation.** Masking every annotated vehicle leaves first-round B0-224 at 19/19 recall and 91.81% AP ([DOTA4K_MASKING.md](DOTA4K_MASKING.md)).
+
+Consistent, but not yet established:
+
+6. **The coverage reward raises hits with γ:** 11 → 16 → 17 → 20 of 57 for γ = 0 → 2, at no AP cost (ΔAP within ±1 pp). Only γ = 2 vs γ = 0 reaches p < 0.05 (11 gained, 2 lost; p = 0.022), and that test is optimistic because the same 19 scenes recur in every seed. Even at γ = 2, learned positions stay below image-only saliency (30/57).
+7. **400-step B5 beats B0-224 at equal training steps** by about 3.4–4.3 pp, but the intervals include zero. ToMe-224 (91.3%) is within noise of both, and equal steps is not equal compute.
 
 ## 5. Open problems
 
-1. **The rebuilt chain is weaker than the first round.** Tiled K=3 AP is 80.7% (rebuilt) vs 90.9% (first round), and saliency positions on the two weight sets drop from 89.4% to 81.4%. The gap sits in the recogniser (Stage A/B weights), not in the positions. Possible causes are the Stage-A teacher's random draws, a train-split difference that can't be checked, and single-seed variance after 40 steps. The chain also still starts from the Tier-1 B0 checkpoint.
-2. **Every stage trains for only 40 steps.** In Stage B the policy stays near uniform: entropy goes from 6.64 to 6.48 nats, against 6.66 for uniform over 196 cells × 4 scales. Neither reward has room to act. B0 and Stage A get the same 40 steps.
-3. **19 positives are too few.** One scene changes the hit rate by 5.3 points and AP intervals are about ±10 pp. Seeds reduce training noise but not this evaluation noise; only more positive scenes reduce that.
-4. **The image-level label can be solved without the vehicles** (point 2 of section 4). A policy rewarded only by log p(y) has no reason to look at vehicles. That is why the coverage term exists, but it uses box labels.
-5. **Hit definition.** Coverage ≥ 50% of any non-difficult box treats a scene with 500 vehicles the same as one with a single vehicle. It also says nothing about which vehicle is covered.
+1. **Learned positions trail saliency on hits** (20 vs 30 of 57), even with a reward that uses box labels.
+2. **19 positives limit every conclusion.** Scene-bootstrap intervals are about ±5 pp for AP and seeds cannot shrink them. A larger test set is needed: the train split has 340 qualifying scenes and only 64 are used, so the other 276 could serve as a second held-out set (their positive count still has to be checked).
+3. **The task can be solved without the vehicles** (claim 5), so a label-only reward has no reason to look at them (claim 4). The coverage term fixes this by using box labels, which means the method is no longer label-free.
+4. **No equal-compute comparison.** Steps are matched, FLOPs are not: a Stage-B step runs the coarse pass plus up to three glimpses and back-propagates CE through every look.
+5. **The policy is still diffuse.** Entropy of 3.9–4.7 nats is about 50–110 effective actions out of 784. Learning rate, entropy weight and training past 400 steps are untested.
+6. **Hit definition.** Coverage ≥ 50% of any non-difficult box counts a scene with 500 vehicles the same as one with a single vehicle.
+7. **Small training set** (64 scenes) for every stage.
 
-## 6. Next experiments (launched 2026-12-09)
+## 6. Experiments run on 2026-12-09
 
-The goal is a fully hw02-reproducible chain, on three seeds, that tests whether longer Stage B and the coverage weight change hits.
-
-- **Seeds 0, 1, 2**, each retraining the whole chain on hw02: B0-224 and B0-448 (evaluated with ToMe), then Stage A. This removes the Tier-1 dependency.
-- **Short Stage B (40 steps):** γ = 0 and γ = 1, to see whether today's 2 → 5 hits survive across seeds.
-- **Long Stage B:** γ ∈ {0, 0.5, 1, 2}, the length set by a seed-0 pilot that checks whether policy entropy actually drops.
-- **Same evaluation protocol** (section 3) for every checkpoint, including saliency and random positions on each one. Results are aggregated over seeds with `scripts/dota_sweep_report.py`.
+- **Seeds 0, 1, 2**, each retraining the whole chain on hw02: B0-224 and B0-448 at 40 and 480 steps (each also evaluated with ToMe), Stage A, and six Stage-B variants: 40 steps at γ = 0 and 1; 400 steps at γ = 0, 0.5, 1 and 2.
+- **Stage-B length** was set by a seed-0 pilot: entropy fell from 6.65 to about 4.3–4.9 nats and levelled off by epoch 25 of 50.
+- **One command reproduces it all:** `make sweep_dota_coverage SEEDS="0 1 2"`; then `scripts/dota_sweep_report.py` regenerates [DOTA4K_SWEEP.md](DOTA4K_SWEEP.md). On hw02, which has no make, `.bootstrap/steps.sh` in the run directory runs the same commands with `data.num_workers=0`.

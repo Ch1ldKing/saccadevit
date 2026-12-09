@@ -1,0 +1,4 @@
+# tome_224 on the 480-step b0_full_long checkpoint.
+_base_: tome_224.yaml
+eval:
+  ckpt: output/dota4k-b0_full_long/seed${seed}/last.pt

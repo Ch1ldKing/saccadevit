@@ -348,3 +348,15 @@ Stage B got a target-coverage term (`train.coverage_weight` = 1, scored at the 1
 - **Latency is unchanged**: same architecture, so 15.87 vs 15.89 ms. B0-224 times 3.03 ms here vs 4.38 ms in the shared-load round on 2026-12-03.
 
 Run with `make ablate_dota_coverage SEED=0` (hw02 has no make; `.bootstrap/run_coverage.sh` runs the same steps). The raw output is in `output/hw02_20261209_coverage/`.
+
+## 2026-12-09 · DOTA clean chain on hw02, three seeds
+
+The whole chain was retrained on hw02 from ImageNet weights for seeds 0–2, with no first-round checkpoint involved. The runs cover B0-224 and B0-448 at 40 and 480 steps (each also evaluated with ToMe), Stage A, and Stage B at 40 steps (γ = 0, 1) and 400 steps (γ = 0, 0.5, 1, 2). Evaluation used the same 109 scenes and the tiled K=3 protocol. Generated table: [DOTA4K_SWEEP.md](DOTA4K_SWEEP.md); claims and open problems: [DOTA4K_STATE.md](DOTA4K_STATE.md).
+
+- **40-step training is dominated by seed noise.** B0-224 reaches 90.77 / 82.43 / 67.40% AP across seeds; at 480 steps it reaches 88.91 / 92.02 / 87.06% (89.33 ± 2.51).
+- **400-step Stage B lets the policy learn.** Entropy falls from 6.50 nats (40 steps) to 4.74 (γ = 0) and 3.89 (γ = 2). Learned K=3 AP rises from 78.0 ± 10.6% to 92.8 ± 3.3%, but saliency and random positions on the same weights rise just as much, so the gain is in the recogniser.
+- **Hits rise with the coverage weight:** pooled 11 / 16 / 17 / 20 of 57 for γ = 0 / 0.5 / 1 / 2. AP is unchanged (ΔAP within ±1 pp, intervals about ±5 pp). γ = 2 vs γ = 0: 11 positives gained, 2 lost (sign test p = 0.022, optimistic since the scenes recur over seeds). Label-only learned positions (11/57) do no better than random (about 12/57). Every learned arm stays below saliency (30/57).
+- **400-step B5 vs 480-step B0-224:** +3.4 to +4.3 pp mean AP, all 12 per-seed differences positive, but every scene-bootstrap interval includes zero. ToMe-224 at 480 steps reaches 91.32 ± 4.08%.
+- **Latency was not re-measured**, since it is weight-independent: tiled K=3 takes 15.9 ms against 3.0 ms for B0-224 (idle-GPU timing earlier the same day).
+
+Raw outputs and checkpoints are in hw02 `~/saccadevit-validation/clean/` (revision in `REVISION`), with a local copy and SHA-256 list in `output/hw02_clean/`.

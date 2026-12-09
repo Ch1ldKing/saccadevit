@@ -1,0 +1,4 @@
+# b0_448 trained for 480 steps (60 epochs), the total of B0 + Stage A + 400-step Stage B: equal-budget full-image baseline.
+_base_: b0_448.yaml
+train:
+  epochs: 60

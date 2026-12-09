@@ -103,20 +103,24 @@ def main():
 
     # Baselines.
     lines += ["## Full-image baselines", "", "| Method | AP % per seed | AP % mean ± SD |", "|---|---|---|"]
-    for res in (224, 448):
-        dense, tome = [], []
-        for s in args.seeds:
-            path = args.root / f"dota4k-tome_{res}" / f"seed{s}" / "paired_val.json"
-            if path.is_file():
-                m = json.loads(path.read_text())["metrics"]
-                dense.append(100 * m["dense"]["ap"])
-                tome.append(100 * m["tome"]["ap"])
-        for name, vals in ((f"B0-{res}", dense), (f"ToMe-{res}", tome)):
-            lines.append(f"| {name} | {' / '.join(f'{v:.2f}' for v in vals) or '—'} | {fmt(vals)} |")
+    for suffix, steps in (("", 40), ("_long", 480)):
+        for res in (224, 448):
+            dense, tome = [], []
+            for s in args.seeds:
+                path = args.root / f"dota4k-tome_{res}{suffix}" / f"seed{s}" / "paired_val.json"
+                if path.is_file():
+                    m = json.loads(path.read_text())["metrics"]
+                    dense.append(100 * m["dense"]["ap"])
+                    tome.append(100 * m["tome"]["ap"])
+            for name, vals in ((f"B0-{res}, {steps} steps", dense), (f"ToMe-{res}, {steps} steps", tome)):
+                if vals:
+                    lines.append(f"| {name} | {' / '.join(f'{v:.2f}' for v in vals)} | {fmt(vals)} |")
+    lines += ["", "Training steps: B0 40 (5 epochs) or 480 (60 epochs). A saccade checkpoint has 40 (B0) + 40 (Stage A) "
+              "+ 40 or 400 (Stage B) steps, so 480-step B0 matches the 400-step Stage-B chain.", ""]
 
     # Variants.
     lines += ["", "## Stage-B variants, K = 3", "",
-              "| Variant | Seeds | Learned AP % | Learned hits per seed | Pooled hits | Saliency AP % (same weights) | "
+              "| Variant | Seeds | Learned AP % | Learned hits per seed | Learned hits pooled | Saliency AP % (same weights) | "
               "Random AP % (same weights) | Final policy entropy (nats) | Final train coverage |",
               "|---|---|---|---|---|---|---|---|---|"]
     for run, _, _, label in VARIANTS:
@@ -132,7 +136,15 @@ def main():
             f"{fmt([ap(run, s, 'saliency')[0] for s in seeds])} | "
             f"{fmt([np.mean([ap(run, s, r)[0] for r in rnd]) for s in seeds])} | "
             f"{fmt([e.get('ent') for e in last])} | {fmt([e.get('cover') for e in last])} |")
-    lines += ["", f"Uniform policy entropy over 196 cells × 4 scales is {UNIFORM_ENTROPY:.2f} nats.", ""]
+    first = next(s for s in args.seeds if any((r, s) in evals for r, *_ in VARIANTS))
+    run0 = next(r for r, *_ in VARIANTS if (r, first) in evals)
+    rnd = [k for k in evals[run0, first] if k.startswith("random")]
+    sal = int(hits(run0, first, "saliency").sum())
+    rnd_mean = np.mean([hits(run0, first, r).sum() for r in rnd])
+    lines += ["", f"Uniform policy entropy over 196 cells × 4 scales is {UNIFORM_ENTROPY:.2f} nats. "
+              f"Reference positions, which depend on the image only: saliency hits {sal}/{pos} per seed "
+              f"({sal * len(args.seeds)}/{pos * len(args.seeds)} pooled), and random positions hit {rnd_mean:.1f}/{pos} "
+              f"on average over {len(rnd)} draws.", ""]
 
     # Hits by K.
     lines += ["## Learned hits by number of looks (pooled over seeds)", "", "| Variant | K=1 | K=2 | K=3 |", "|---|---|---|---|"]
@@ -158,6 +170,30 @@ def main():
         lost = sum(int((hits(ctl, s) & ~hits(run, s)).sum()) for s in seeds)
         lines.append(f"| {label} | {len(seeds)} | {diff[0]:+.2f} [{lo:+.2f}, {hi:+.2f}] | {gained} / {lost} | "
                      f"{sign_test(gained, lost):.3f} |")
+    # Learned K=3 vs the equal-budget full-image baseline (480-step B0-224), paired by seed.
+    b0 = {}
+    for s in args.seeds:
+        path = args.root / "dota4k-tome_224_long" / f"seed{s}" / "paired_val.npz"
+        if path.is_file():
+            with np.load(path) as f:
+                order = f["id"].argsort()
+                if not (np.array_equal(f["id"][order], ids) and np.array_equal(f["label"][order].astype(bool), y)):
+                    raise ValueError(f"{path} has different scenes")
+                b0[s] = ap_series(y, f["dense_score"][order], w)
+    if b0:
+        lines += ["", "## Learned K = 3 vs 480-step B0-224 (equal training steps)", "",
+                  "| Variant | Seeds | ΔAP pp, mean over seeds [95% scene bootstrap] | Per-seed ΔAP pp |", "|---|---|---|---|"]
+        for run, _, _, label in VARIANTS:
+            seeds = [s for s in args.seeds if (run, s) in evals and s in b0]
+            if not seeds:
+                continue
+            per = [ap(run, s) - b0[s] for s in seeds]
+            diff = np.mean(per, axis=0)
+            lo, hi = np.percentile(diff[1:], [2.5, 97.5])
+            lines.append(f"| {label} | {len(seeds)} | {diff[0]:+.2f} [{lo:+.2f}, {hi:+.2f}] | "
+                         f"{' / '.join(f'{d[0]:+.2f}' for d in per)} |")
+        lines += ["", "Equal steps is not equal compute: a saccade training step runs the coarse pass and up to three "
+                  "glimpses, and Stage B also back-propagates CE through every look."]
     lines += ["", "The sign test pools positives over seeds. The same 19 scenes recur in every seed, so pooled pairs "
               "are not independent and the p-value is optimistic. The bootstrap interval covers scene sampling only, "
               "not training noise; the per-seed SDs above show the latter.", ""]
