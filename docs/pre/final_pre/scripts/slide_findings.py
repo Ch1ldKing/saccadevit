@@ -28,9 +28,10 @@ def build(s):
 
     card(s, X0, 318, CW, 114, accent=True)
     label(s, X0 + 18, 331, 300, "Not solved yet", color=ACCENT)
-    tb(s, X0 + 18, 350, CW - 36, 62, ["In 4K images the first look lands on the target only 3–6 % of the time, or 13–21 % "
-                                      "with a finer grid. Even the best cell on the 14 × 14 grid reaches only 9–30 %.",
-                                      "On 4K aerial images, simply shrinking the image is still the best choice."],
+    tb(s, X0 + 18, 350, CW - 36, 62, ["With the class label alone, the first look finds the target in only 3–6 % of 4K images "
+                                      "(13–21 % with a finer grid).",
+                                      "With a hint from the boxes, it finds the cars in half the aerial images, but only ties the "
+                                      "best full-image model, at half its speed."],
        size=14, ls=1.25, after=6)
 
     tb(s, X0, 444, CW, 32, [[("pt", {"bold": True}), " = percentage points of top-1 accuracy.   ",

@@ -1,5 +1,5 @@
 """Slide 7: all six benchmarks on one slide, two rows of three, one plain sentence each.
-Top row: the controlled benchmarks of the main results. Bottom row: the 4K benchmarks (one seed)."""
+Top row: the controlled benchmarks of the main results. Bottom row: the 4K benchmarks."""
 from deckkit import ACCENT, CW, MUTED, RULE2, X0, label, pic, rule, tb
 
 TITLE = "Benchmarks"
@@ -12,12 +12,12 @@ ROWS = [
         ("tile_cifar_wide.png", "CIFAR-100", "Control: the object fills the picture, nothing small to find.",
          "Six upsampled CIFAR-100 images"),
     ]),
-    ("4K · 3840 × 2160 · one seed", [
+    ("4K · 3840 × 2160", [
         ("tile_canvas4k.png", "Canvas-4K", "The Canvas model, tested on 4K pictures without retraining.",
          "4K synthetic canvas with a magnified inset of the target"),
         ("tile_sea.png", "SeaDronesSee", "Real drone video of the sea: is a swimmer in the frame?",
          "Drone frame of open water with two swimmers magnified in an inset"),
-        ("tile_dota.png", "DOTA", "Real aerial images: is a small vehicle in the scene?",
+        ("tile_dota.png", "DOTA", "Real aerial images: is a car in the scene?",
          "Aerial image of an industrial site with small vehicles boxed in yellow"),
     ]),
 ]

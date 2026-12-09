@@ -1,4 +1,5 @@
-"""Replace slides 12-16 (or those given as arguments) in place with the plain versions from slide_tail (title, logo and bottom rule kept)."""
+"""Replace slides 12-17, 23 and 24 (or those given as arguments) in place with the plain versions from slide_tail (title, logo and bottom rule kept)."""
+import copy
 import sys
 from pathlib import Path
 
@@ -23,6 +24,10 @@ for n, build in ((k, slide_tail.BUILD[k]) for k in only):
         r._r.getparent().remove(r._r)
     runs[0].text = slide_tail.TITLES[n]
     build(s)
-    s.notes_slide.notes_text_frame.text = NOTES[n]
+    ns = s.notes_slide
+    if ns.notes_text_frame is None:                     # a slide added by python-pptx gets a notes page without a body box
+        ref = next(x.notes_slide for x in slides if x.has_notes_slide and x.notes_slide.notes_text_frame is not None)
+        ns.shapes._spTree.append(copy.deepcopy(ref.notes_placeholder._element))
+    ns.notes_text_frame.text = NOTES[n]
 prs.save(OUT)
 print("replaced slides", only)

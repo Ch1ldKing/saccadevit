@@ -5,7 +5,7 @@ from deckkit import ACCENT, INK, MUTED, RULE2, X0, label, rule, tb
 TITLE = "Baselines, Metrics and Setup"
 
 BASELINES = [
-    ("Shrink the image", "B0-224", "The usual way: the whole image at 224², 196 tokens."),
+    ("Shrink the image", "B0-224", "The usual way: the whole image at 224², 196 tokens. On DOTA also 448²."),
     ("Read every pixel", "B0-native", "The whole image at full resolution. Accurate but slow."),
     ("Random looks", "B1", "Our looks, placed at random."),
     ("Saliency looks", "B2", "Our looks, placed where the image is most striking."),
@@ -22,7 +22,7 @@ SETUP = [
     ("Model", "ViT-Tiny, 5.7 M parameters, ImageNet weights"),
     ("Budget", "25 to 196 tokens per look, up to 3 looks"),
     ("Repeats", "Three seeds, 95 % confidence intervals"),
-    ("GPUs", "RTX 5090 D"),
+    ("GPUs", "RTX 5090 D, RTX 4090, RTX 6000 Ada"),
 ]
 
 

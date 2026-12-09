@@ -137,8 +137,8 @@ for i, (k, v) in enumerate([("79.1 % vs 76.3 %", "best example: two looks of 100
     tb(s, x, 436, 272, 26, k, font="Georgia", size=18, bold=True)
     tb(s, x, 462, 272, 36, v, size=11.5, color=MUTED, ls=1.25)
 
-# =================================================================== 12-16 · plain versions (slide_tail)
-for n in range(12, 17):
+# =================================================================== 12-17 · plain versions (slide_tail)
+for n in range(12, 18):
     s = base(slide_tail.TITLES[n], NOTES[n])
     slide_tail.BUILD[n](s)
 
@@ -236,24 +236,9 @@ table(s, X0, 96, [130, 210, 230, 96, 90, 96], rows, aligns=["l", "l", "l", "r", 
 caption(s, X0, 400, CW, "Canvas-4K: 512 test scenes, mean of three seeds, 64 px look. SeaDronesSee: 1,030 validation frames, one seed, 128 px look; "
                         "oracle rows use the 893 positive frames and report recall as accuracy. A hit covers at least half of the target.", h=30)
 
-s = base("Appendix A5 · DOTA and significance tests", "Backup. All DOTA configurations with their latency, and the paired bootstrap tests behind the main claims.")
-label(s, X0, 96, 380, "DOTA-v1.5 at 4K · small-vehicle presence")
-rows = [["Model", "AP %", "p50 ms"],
-        ["B0-224", "92.03", "4.38"], ["B0-448", "86.37", "5.85"], ["ToMe-224", "89.76", "10.62"], ["ToMe-448", "87.63", "10.54"],
-        ["Saliency, 2 looks", "89.91", "10.47"], ["Tiled saliency, 3 looks", "89.38", "15.73"],
-        ["Ours, 1 look", "72.27", "5.96"], ["Ours, 3 looks", "88.53", "15.16"],
-        ["Ours tiled, 1 look", "83.10", "6.58"], ["Ours tiled, 3 looks", "90.87", "16.09"]]
-table(s, X0, 114, [200, 80, 80], rows, strong={0, 9}, group_starts={4, 6}, row_h=21)
-caption(s, X0, 354, 360, "109 validation scenes, 19 positive, one seed. Batch-1 latency on an RTX 6000 Ada, FP32, shared GPU.")
-label(s, 450, 96, 456, "Paired bootstrap on CUB-200 · three seeds pooled")
-rows = [["Comparison (B against A)", "Accuracy %", "Δ pt [95 % CI]"],
-        ["Saliency vs random, 2 looks", "32.88 → 46.53", "+13.65 [+12.51, +14.77]"],
-        ["Learned vs saliency, 2 looks", "46.53 → 64.22", "+17.68 [+16.59, +18.83]"],
-        ["Task signal q on vs off", "64.58 → 64.22", "−0.37 [−0.88, +0.15]"],
-        ["Stop at τ = 0.2 vs 3 looks", "66.44 → 66.40", "−0.04 [−0.09, +0.01]"],
-        ["B5-par 2 × 100 vs B0-224", "76.30 → 79.09", "+2.78 [+2.16, +3.42]"]]
-table(s, 450, 114, [178, 110, 168], rows, strong={1, 4}, row_h=21)
-caption(s, 450, 250, 456, "The last comparison by bird size: smallest third +7.94 pt, largest third −2.30 pt.")
+for n in (23, 24):                                   # Appendix 5 (DOTA, significance tests) and 6 (DOTA training curves)
+    s = base(slide_tail.TITLES[n], NOTES[n])
+    slide_tail.BUILD[n](s)
 
 s = base("References", "Backup. The papers the method and the baselines build on.")
 refs = ["Dosovitskiy, A. et al. An Image is Worth 16×16 Words: Transformers for Image Recognition at Scale. ICLR 2021.",
