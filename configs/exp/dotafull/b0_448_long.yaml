@@ -1,0 +1,4 @@
+# Native-448 full-image baseline, 30 epochs (equal budget in steps), best.pt by validation AP.
+_base_: b0_full_long.yaml
+model:
+  vit_res: 448

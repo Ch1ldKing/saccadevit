@@ -2,6 +2,8 @@
 
 This page records where the DOTA 4K small-vehicle study stands after the newpc training state was lost. The reference baseline is now the **Tier 3** chain: rebuilt entirely on `hw02` from this repository, over three seeds. Earlier numbers are kept only as reference. Hand-written results for each run are in [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md); the method itself is defined in [MODEL.md](MODEL.md).
 
+> **Scale caveat (2026-12-09).** Every DOTA number on this page comes from the pilot protocol: 64 training scenes, no validation split, 109 test scenes with 19 positives. B0 memorises the training set within about 80 steps. These results are preliminary and support no claim. The full-scale rerun (`configs/exp/dotafull/`, RUNBOOK "Full-scale DOTA") trains on 1,093 scenes, selects checkpoints on 122 held-out training scenes, and tests on all 394 eligible DOTA validation scenes (211 positives). Its results will replace the tiers below.
+
 ## What survives, what is lost
 
 | Artifact | Status | Where |

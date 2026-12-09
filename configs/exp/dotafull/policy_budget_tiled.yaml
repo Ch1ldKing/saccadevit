@@ -1,0 +1,15 @@
+# Test-split position study on frozen B5 weights: learned vs saliency vs 5 random draws, 128 px crops at
+# 100 tokens, one to three looks, tiled 28x28 proposal grid (the pilot's Tier 3 protocol).
+_base_: b5_ours.yaml
+model:
+  pretrained: false          # all weights come from the frozen B5 checkpoint
+  coarse_tiles: 2
+eval:
+  ckpt: output/dotafull-b5_ours/seed${seed}/best.pt
+  batch_size: 1
+  keep_ratio: 0.5
+  scale_index: 1
+  random_seeds: [0, 1, 2, 3, 4]
+data:
+  image_width: 3840
+  num_workers: 0

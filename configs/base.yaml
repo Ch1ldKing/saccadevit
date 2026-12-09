@@ -56,11 +56,13 @@ train:
   cost_weight: 0.0        # lambda in the stage-b reward
   coverage_weight: 0.0    # beta: stage-b reward for the gain in target-box coverage (needs all_boxes labels)
   coverage_scale: null    # crop size scored by that reward: null = the crop taken, index = that scale at the chosen cell
+  select_metric: acc      # best.pt by val acc | ap (binary tasks: AP of the last look's positive-class score)
   entropy_weight: 0.01
   ce_weight: 1.0
 
 eval:
   ckpt: ${out_dir}/best.pt
+  split: val              # split read by policy-budget, tome and dota-runtime (eval/fixations take --split)
   batch_size: 128
   taus: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
   tol: 0.0                # tau* = largest tau with val acc >= fixed-K acc - tol
@@ -75,3 +77,10 @@ eval:
   iters: 500
   graph: false            # F1: replay CUDA graphs (applied to every model alike)
   latency_batch: 1        # >1: throughput mode, fixed K, no early stop
+
+log:                      # experiment tracking; metrics.jsonl and the JSON outputs are always written
+  swanlab: false
+  project: saccadevit
+  mode: online            # online | offline (upload later with `swanlab sync <logdir>/run-*`) | local
+  logdir: output/swanlog
+  step_every: 20          # log training losses every n optimizer steps (epoch means are always logged)

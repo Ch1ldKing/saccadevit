@@ -1,0 +1,9 @@
+# Stage B, 10 epochs (1,360 steps; the pilot's long run had 400). Reward only (gamma = 0).
+_base_: stage_a.yaml
+model:
+  policy: learned
+train:
+  stage: b
+  lr: 3.0e-4
+  joint_lr_scale: 0.1
+  init: output/dotafull-stage_a/seed${seed}/best.pt

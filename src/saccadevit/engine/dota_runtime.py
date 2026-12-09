@@ -36,7 +36,7 @@ def run(cfg):
     if cfg.eval.warmup < 1 or cfg.eval.iters < n or cfg.eval.iters % n:
         raise ValueError("Use positive warmup and a measured iteration count divisible by four")
     b5, b5_sha = load_checkpoint(cfg, dev)
-    ds = build_dataset(cfg, "val", *b5.backbone.norm_stats)
+    ds = build_dataset(cfg, cfg.eval.split, *b5.backbone.norm_stats)
     if len(ds) < n:
         raise ValueError("Four validation scenes are required")
     rows = [ds[int(i)] for i in np.linspace(0, len(ds)-1, n, dtype=int)]
@@ -97,7 +97,7 @@ def run(cfg):
     metrics = {key: dict(p50_ms=float(np.percentile(values, 50)), p95_ms=float(np.percentile(values, 95)),
                          images_per_second=batch_size * 1e3 / float(np.median(values)),
                          samples_ms=values) for key, values in samples.items()}
-    summary = {"split": "val", "device": str(dev), "hardware": torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu",
+    summary = {"split": cfg.eval.split, "device": str(dev), "hardware": torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu",
                "dtype": "fp32", "batch": batch_size, "tf32": False, "graph": False, "cuda": torch.version.cuda,
                "torch": str(torch.__version__), "timm": timm.__version__, "image_ids": [r["image_id"] for r in rows],
                "size_hw": list(images[0].shape[-2:]), "warmup": cfg.eval.warmup, "iters": cfg.eval.iters,

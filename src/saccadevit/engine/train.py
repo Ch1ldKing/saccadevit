@@ -13,7 +13,9 @@ from ..data import build_loader
 from ..models import build_model, load_weights
 from .common import autocast, device, out_dir, seed_all, to_device
 from .evaluate import collect
+from .fixations import average_precision
 from .losses import LOSSES
+from .tracking import Tracker, git_revision
 
 
 def param_groups(model, cfg) -> list[dict]:
@@ -45,9 +47,20 @@ def cosine(step: int, total: int, warmup: int) -> float:
     return 0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, total - warmup)))
 
 
-def validate(model, loader, cfg, dev) -> float:
+def validate(model, loader, cfg, dev) -> dict:
     res = collect(model, loader, cfg, dev)
-    return float(res["correct"][-1].mean())
+    out = {"val_acc": float(res["correct"][-1].mean())}
+    if "score" in res:
+        out["val_ap"] = average_precision(res["labels"], res["score"][-1])
+    return out
+
+
+def run_info(cfg) -> dict:
+    """Everything needed to replay this run's randomness: the seed, the data split seed, code and library versions."""
+    split = Path(cfg.data.root) / "split.json"
+    split_seed = json.loads(split.read_text()).get("split_seed") if split.is_file() else None
+    return {"name": cfg.name, "seed": cfg.seed, "data_split_seed": split_seed, "git_revision": git_revision(),
+            "torch": torch.__version__, "cuda": torch.version.cuda, "deterministic_algorithms": False}
 
 
 def run(cfg) -> None:
@@ -57,6 +70,8 @@ def run(cfg) -> None:
     seed_all(cfg.seed)
     dev = device()
     out = out_dir(cfg, training=True)
+    (out / "run_info.json").write_text(json.dumps(run_info(cfg), indent=2) + "\n")
+    tracker = Tracker(cfg, "train")
     model = build_model(cfg.model)
     if cfg.train.init:
         load_weights(model, cfg.train.init)
@@ -75,7 +90,8 @@ def run(cfg) -> None:
     print(OmegaConf.to_yaml(cfg))
     print(f"trainable params: {sum(p.numel() for g in groups for p in g['params']) / 1e6:.2f}M")
 
-    best, log = -1.0, open(out / "metrics.jsonl", "a")
+    metric = "val_" + cfg.train.get("select_metric", "acc")
+    best, log, global_step = -1.0, open(out / "metrics.jsonl", "a"), 0
     for epoch in range(cfg.train.epochs):
         model.train()
         t0, running = time.time(), {}
@@ -90,16 +106,26 @@ def run(cfg) -> None:
             sched.step()
             for k, v in {"loss": loss, **logs}.items():
                 running[k] = running.get(k, 0.0) + v.detach()
-        val_acc = validate(model, val_loader, cfg, dev) if val_loader is not None else None
-        rec = {"epoch": epoch, "val_acc": val_acc, "time": time.time() - t0, **{k: float(v) / (step + 1) for k, v in running.items()}}
+            global_step += 1
+            if tracker.run is not None and global_step % cfg.log.step_every == 0:
+                tracker.log({f"step/{k}": v for k, v in {"loss": loss, **logs}.items()} | {"step/lr": sched.get_last_lr()[0]},
+                            step=global_step)
+        val = validate(model, val_loader, cfg, dev) if val_loader is not None else {}
+        score = val.get(metric)
+        rec = {"epoch": epoch, "val_acc": val.get("val_acc"), **({"val_ap": val["val_ap"]} if "val_ap" in val else {}),
+               "time": time.time() - t0, **{k: float(v) / (step + 1) for k, v in running.items()}}
+        tracker.log({f"epoch/{k}": v for k, v in rec.items()}, step=global_step)
         print(json.dumps(rec))
         log.write(json.dumps(rec) + "\n")
         log.flush()
-        ckpt = {"model": model.state_dict(), "cfg": OmegaConf.to_container(cfg), "epoch": epoch, "val_acc": val_acc}
+        ckpt = {"model": model.state_dict(), "cfg": OmegaConf.to_container(cfg), "epoch": epoch, "val_acc": val.get("val_acc"),
+                "select": {metric: score}}
         torch.save(ckpt, out / "last.pt")
-        if val_acc is not None and val_acc > best:
-            best = val_acc
+        if score is not None and score > best:
+            best = score
             torch.save(ckpt, out / "best.pt")
-    result = f"fixed {cfg.train.epochs} epochs -> last.pt" if fixed_epochs else f"best val acc {best:.4f} -> best.pt"
+    result = f"fixed {cfg.train.epochs} epochs -> last.pt" if fixed_epochs else f"best {metric} {best:.4f} -> best.pt"
     (out / "done").write_text(result + "\n")
+    tracker.log({f"best/{metric}": best} if not fixed_epochs else {}, step=global_step)
+    tracker.finish()
     print(result)

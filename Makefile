@@ -270,6 +270,18 @@ sweep_dota_coverage: ## full DOTA chain per seed (B0 40/480/800 steps, ToMe, Sta
 	done
 	$(UV) run python scripts/dota_sweep_report.py --seeds $(SEEDS)
 
+.PHONY: setup_dota_full full_dota sync_swanlab
+setup_dota_full: ## all DOTA v1.5 images: stratified train/val from the train split, test = validation split, pre-rendered UHD canvases
+	$(UV) run --with pyarrow python scripts/prepare_dota4k.py input/datasets/dota_full --protocol full $(ARGS)
+full_dota: ## full-scale DOTA per seed: B0-224 chain (Stage A, Stage B with gamma 0 and 2), 30-epoch B0-224/B0-448, ToMe, tiled position study on test
+	for s in $(SEEDS); do \
+	  for exp in b0_full stage_a b5_ours b5_cov2 b0_full_long b0_448_long; do $(SV) train $(E)/dotafull/$$exp.yaml seed=$$s $(ARGS) || exit 1; done; \
+	  for exp in tome_224 tome_224_long tome_448_long; do $(SV) tome $(E)/dotafull/$$exp.yaml seed=$$s eval.device=cuda $(ARGS) || exit 1; done; \
+	  for exp in policy_budget_tiled policy_budget_tiled_cov2; do $(SV) policy-budget $(E)/dotafull/$$exp.yaml seed=$$s $(ARGS) || exit 1; done; \
+	done
+sync_swanlab: ## upload offline SwanLab runs (log.mode=offline) to the cloud project
+	for run in output/swanlog/run-*; do $(UV) run swanlab sync $$run || exit 1; done
+
 .PHONY: report_dota_hw
 report_dota_hw: ## regenerate the hardware-matched DOTA validation table
 	$(UV) run python scripts/report_dota_hw.py --root output/hw02_20261203 --dest docs/DOTA4K_HW02.md $(ARGS)

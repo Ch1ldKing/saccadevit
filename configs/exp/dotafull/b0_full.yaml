@@ -1,0 +1,16 @@
+# Full-scale DOTA v1.5 small-vehicle presence (scripts/prepare_dota4k.py --protocol full):
+# train 1,093 / val 122 scenes from the DOTA train split (stratified, split seed 0), test = 394 DOTA validation scenes.
+# Unlike the 64-scene pilot, every run keeps best.pt by validation AP. B0-224, 10 epochs (1,360 steps); init of the chain.
+_base_: ../dota4k/b0_full.yaml
+data:
+  root: input/datasets/dota_full
+train:
+  fixed_epochs: false
+  select_metric: ap
+  epochs: 10
+  warmup_epochs: 1
+eval:
+  ckpt: ${out_dir}/best.pt
+  split: test
+log:
+  swanlab: true

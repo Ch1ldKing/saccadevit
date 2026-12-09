@@ -13,6 +13,7 @@ from ..data import build_loader
 from ..models import build_model
 from .common import device, disable_tf32
 from .fixations import average_precision, coverage
+from .tracking import Tracker
 
 
 @torch.inference_mode()
@@ -23,7 +24,7 @@ def run(cfg):
     model = build_model(cfg.model)
     model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True)["model"])
     model.to(dev).eval()
-    loader = build_loader(cfg, "val", *model.backbone.norm_stats, batch_size=cfg.eval.batch_size)
+    loader = build_loader(cfg, cfg.eval.split, *model.backbone.norm_stats, batch_size=cfg.eval.batch_size)
     # Preserve independent random trajectories across repeat draws and batch boundaries.
     random_draws = list(cfg.eval.random_seeds)
     arms = [("learned", None), ("saliency", None)] + [("random", seed) for seed in random_draws]
@@ -68,6 +69,11 @@ def run(cfg):
                 checkpoint_sha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
                 width=cfg.data.image_width, height=cfg.data.img_size, grid=model.grid,
                 crop_px=cfg.model.scales[cfg.eval.scale_index], keep_ratio=cfg.eval.keep_ratio,
-                n=len(ids), positives=int(labels.sum()), results=report)
+                split=cfg.eval.split, n=len(ids), positives=int(labels.sum()), results=report)
     (out / "policy_budget.json").write_text(json.dumps(info, indent=2, allow_nan=False) + "\n")
+    tracker = Tracker(cfg, "policy-budget")
+    for r in report:
+        name = r["policy"] if r["draw_seed"] is None else f"random_{r['draw_seed']}"
+        tracker.log({f"{name}/ap": r["ap"], f"{name}/accuracy": r["accuracy"], f"{name}/any_hit": r["any_hit"]}, step=r["k"])
+    tracker.finish()
     print(out / "policy_budget.json")

@@ -1,0 +1,13 @@
+# Dense and ToMe (r = 13) test AP on a B0-224 checkpoint; the dense arm is the B0 result itself.
+_base_: b0_full.yaml
+data:
+  num_workers: 0
+model:
+  pretrained: false          # strict full-checkpoint load
+eval:
+  ckpt: output/dotafull-b0_full/seed${seed}/best.pt
+  batch_size: 1
+  device: cpu
+  cpu_threads: 2
+  tome_r: 13
+  tome_revision: af95e4b1befa172dadccd8c81e223b10090f9579

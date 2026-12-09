@@ -1,0 +1,3 @@
+_base_: policy_budget_tiled.yaml
+eval:
+  ckpt: output/dotafull-b5_cov2/seed${seed}/best.pt

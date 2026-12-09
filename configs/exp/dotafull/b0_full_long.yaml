@@ -1,0 +1,4 @@
+# Equal-budget full-image baseline: 30 epochs = B0 + Stage A + Stage B, best.pt by validation AP.
+_base_: b0_full.yaml
+train:
+  epochs: 30

@@ -12,6 +12,7 @@ dependencies = [
     "numpy>=1.26",
     "pillow>=10",
     "tqdm>=4.66",
+    "swanlab>=0.10",
 ]
 
 [project.scripts]

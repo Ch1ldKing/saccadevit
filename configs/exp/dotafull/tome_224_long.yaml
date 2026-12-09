@@ -1,0 +1,3 @@
+_base_: tome_224.yaml
+eval:
+  ckpt: output/dotafull-b0_full_long/seed${seed}/best.pt

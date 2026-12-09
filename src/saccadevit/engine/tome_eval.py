@@ -15,6 +15,7 @@ from ..data import build_loader
 from ..models import build_model
 from .common import disable_tf32
 from .fixations import average_precision
+from .tracking import Tracker
 
 
 def measure(vit, x):
@@ -61,7 +62,7 @@ def run(cfg):
     bb = model.backbone
     merged = copy.deepcopy(bb.vit)
     patch_vit(merged, revision)
-    loader = build_loader(cfg, "val", *bb.norm_stats, batch_size=cfg.eval.batch_size)
+    loader = build_loader(cfg, cfg.eval.split, *bb.norm_stats, batch_size=cfg.eval.batch_size)
     ids, labels, dense_logits, tome_logits = [], [], [], []
     observed = {}
     parity = 0.
@@ -95,7 +96,7 @@ def run(cfg):
         data.update({f"{name}_score": score, f"{name}_pred": pred})
         metrics[name] = {"ap": average_precision(y, score), "accuracy": float((pred == y).mean()),
                          "attention_tokens": observed[name]["attention"], "mlp_tokens": observed[name]["mlp"]}
-    summary = {"dataset": cfg.data.dataset, "split": "val", "n": len(y), "positive": int(y.sum()),
+    summary = {"dataset": cfg.data.dataset, "split": cfg.eval.split, "n": len(y), "positive": int(y.sum()),
                "resolution": model.res, "r": cfg.eval.tome_r, "seed": cfg.seed, "device": str(dev), "dtype": "float32", "tf32": False,
                "hardware": torch.cuda.get_device_name(dev) if dev.type == "cuda" else platform.machine(),
                "timm": timm.__version__, "torch": str(torch.__version__), "tome_commit": revision, "checkpoint": str(path),
@@ -103,7 +104,10 @@ def run(cfg):
                "metrics": metrics}
     out = Path(cfg.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(out / "paired_val.npz", **data)
-    (out / "paired_val.json").write_text(json.dumps(summary, indent=2, allow_nan=False))
+    np.savez_compressed(out / f"paired_{cfg.eval.split}.npz", **data)
+    (out / f"paired_{cfg.eval.split}.json").write_text(json.dumps(summary, indent=2, allow_nan=False))
     OmegaConf.save(cfg, out / "config.yaml")
+    tracker = Tracker(cfg, "tome")
+    tracker.log({f"{name}/{k}": metrics[name][k] for name in metrics for k in ("ap", "accuracy")})
+    tracker.finish()
     print(json.dumps(summary, indent=2))
