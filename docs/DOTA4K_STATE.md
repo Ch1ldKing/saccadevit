@@ -31,17 +31,63 @@ What changes relative to the pilot:
 
 1. **With the coverage reward, the learned policy finds vehicles.** Half of the positive scenes are hit within three looks, against 20% for saliency and 9% for random positions. In the pilot, saliency led (30 vs 20 of 57). With γ = 0, learned positions still beat saliency on hits (32% vs 20%), but by much less.
 2. **The AP gain now comes with localisation.** In the pilot, learned positions beat random ones by 8.7 pp AP with no extra hits. Here γ = 2 adds both hits (+19 pp of positives over γ = 0) and AP (+3.3 pp).
-3. **B5 γ = 2 has the highest test AP of any method.** Its intervals against B0-224, B0-448, ToMe and saliency all exclude zero. Against B0-448 the margin is small (lower bound +0.12) and one seed of three is negative. Seven contrasts per variant are listed, so treat the 448 result as suggestive.
+3. **At the default lr, B5 γ = 2 had the highest test AP of any method.** Its intervals against B0-224, B0-448, ToMe and saliency all excluded zero, but against B0-448 the margin was small (lower bound +0.12, one seed of three negative). **This does not survive baseline tuning** (below).
 4. **Without the coverage term (γ = 0), B5 does not beat the full-image baselines** (−1.2 pp vs B0-448, +0.6 pp vs B0-224, intervals cross zero).
 5. **B0-448 now beats B0-224 (91.96 vs 90.20)**, as resolution should. In the pilot the reverse held, an artifact of the 64-scene training set.
 
+### Follow-up: tuned baselines, masking, timing (2026-12-09)
+
+**Baseline learning rate** (`make tune_dota_full`). Both 30-epoch baselines were retrained at lr 1e-4 and 3e-5. The lr with the highest mean validation AP is kept (1e-4 for both).
+
+| Baseline (30 epochs) | lr 3e-4 | lr 1e-4 (chosen by val) | lr 3e-5 |
+|---|---|---|---|
+| B0-224 test AP % | 90.20 ± 2.05 | 87.02 ± 3.91 | 92.10 ± 3.74 |
+| B0-448 test AP % | 91.96 ± 1.09 | 92.92 ± 2.43 | **94.90 ± 1.68** |
+
+- **Against the validation-chosen B0-448**, B5 γ = 2 leads by +1.08 [−1.28, +3.59] pp; two of three seeds are slightly negative. Against ToMe-448 it leads by +0.81 [−1.31, +3.12]. **Neither is significant.**
+- **B0-448 at lr 3e-5 scores 94.90% on test**, above B5 γ = 2 (94.00%). Validation did not pick it.
+- **Validation is near its ceiling** (96–98% AP on 122 scenes), so lr selection is noisy. For B0-224, validation picked 1e-4, the worst lr on test.
+- **The B0-224 lead is robust.** Against the validation-chosen B0-224, B5 γ = 2 leads by +6.98 [+3.22, +10.39] pp.
+- **B5's own learning rates were not tuned**, so the comparison favours the baselines.
+
+**Vehicle masking on the test split** (`make mask_dota_full`): grey boxes over every small vehicle (difficult included) vs three matched sham masks of equal area.
+
+| Model | Original AP % | Sham mask | Vehicle mask | Positives still recalled |
+|---|---|---|---|---|
+| B0-224 | 90.20 | 90.53 | 89.96 | 208 / 211 |
+| B0-448 | 91.96 | 92.15 | 90.52 | 190 / 211 |
+| B5 γ = 0 | 90.75 | 90.84 | 89.31 | 202 / 211 |
+| B5 γ = 2 | 94.00 | 94.35 | 91.94 | 200 / 211 |
+
+- **Masking the vehicles costs B5 γ = 2 the most:** 1.2–3.5 pp more than the sham in every seed, with every interval excluding zero. B0-224 loses only 0.2–1.1 pp more than the sham.
+- **The image-level task is still solved mostly from context at full scale.** Every model keeps at least 90% of positives above threshold with all vehicles masked.
+
+**Timing** (`make runtime_dota_full`, same session, arms interleaved). On a lightly loaded GPU (another user's process resident, 0% utilisation), batch-1 medians were:
+
+| Model | Batch-1 median |
+|---|---|
+| B0-224 | 4.38 ms |
+| B0-448 | 7.54 ms |
+| Three tiled looks (γ = 0 or 2) | 15.8–15.9 ms |
+
+- **B5 is 2.1× slower than B0-448 and 3.6× slower than B0-224.** At batch 4 it is 191 vs 243 images/s against B0-448.
+- **The earlier idle pilot session** measured 3.0 ms for B0-448, which made B5 5× slower than B0-448 there.
+- **A contended session** (another user's jobs at 30% GPU) is kept in `runtime_cuda_contended.json`.
+
+**Updated reading of the full-scale study:**
+
+1. With the coverage reward, the policy localises vehicles: 51% of positives hit, against 20% for saliency.
+2. B5 γ = 2 clearly beats B0-224 and ToMe-224.
+3. B5 γ = 2 does not beat a tuned B0-448, and is about 2–5× slower at batch 1.
+4. Image-level presence AP remains dominated by context, so it cannot show what foveation adds.
+
+The benchmark problem from section 5 (open problem 8) therefore holds at full scale.
+
 Caveats:
 
-- **Baseline selection.** Full-image B0 still peaks early: best validation epoch 1–12 of 30 at lr 3e-4. No baseline learning rate was tuned. A tuned B0-448 could close the 2 pp gap.
+- **Baseline selection.** Resolved above: the B0-448 gap disappears with tuning.
 - **γ = 2 was chosen on the pilot sweep, not on this test set.** Only γ = 0 and 2 were run at full scale.
-- **Latency and runtime were not re-measured.** They do not depend on weights. Three tiled looks take about 15.9 ms at batch 1, against 3.0 ms for B0-448 (pilot timing on the same GPU), so B5 is still about 5× slower.
 - **The coverage reward uses box labels in training.** The method is no longer label-only (see open problem 3).
-- **The masking control was not repeated at full scale.** Whether the full-scale B0 also solves the task from context is untested.
 
 ## What survives, what is lost
 

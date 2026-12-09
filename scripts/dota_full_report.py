@@ -19,6 +19,14 @@ DENSE = [("tome_224", "dense_score", "B0-224, 10 epochs (chain init)"), ("tome_2
          ("tome_224_long", "dense_score", "B0-224, 30 epochs"), ("tome_224_long", "tome_score", "ToMe-224, 30 epochs"),
          ("tome_448_long", "dense_score", "B0-448, 30 epochs"), ("tome_448_long", "tome_score", "ToMe-448, 30 epochs")]
 TRAIN = {"tome_224": "b0_full", "tome_224_long": "b0_full_long", "tome_448_long": "b0_448_long"}
+LRS = [("", "3e-4"), ("_lr1e4", "1e-4"), ("_lr3e5", "3e-5")]  # baseline lr sweep (tune_dota_full); "" = default
+for _suffix, _lr in LRS[1:]:
+    for _res, _run in ((224, "b0_full_long"), (448, "b0_448_long")):
+        DENSE += [(f"tome_{_res}_long{_suffix}", "dense_score", f"B0-{_res}, 30 epochs, lr {_lr}"),
+                  (f"tome_{_res}_long{_suffix}", "tome_score", f"ToMe-{_res}, 30 epochs, lr {_lr}")]
+        TRAIN[f"tome_{_res}_long{_suffix}"] = f"{_run}{_suffix}"
+MASKED = [("b0_full_long", "B0-224, 30 epochs"), ("b0_448_long", "B0-448, 30 epochs"),
+          ("policy_budget_tiled", "B5 γ = 0, learned K=3"), ("policy_budget_tiled_cov2", "B5 γ = 2, learned K=3")]
 
 
 def sign_test(a, b):
@@ -189,6 +197,82 @@ def main():
                   f"- AP: {c.replace(' | ', ' pp; per seed ')}.",
                   f"- Hits gained / lost, pooled over seeds: {gained} / {lost} (sign test p = {sign_test(gained, lost):.3g}; "
                   "positives recur across seeds, so p is optimistic)."]
+    # Baseline learning rate, chosen by mean validation AP over seeds (never by test AP).
+    tuned = {}
+    rows = []
+    for res, run in ((224, "b0_full_long"), (448, "b0_448_long")):
+        cands = []
+        for suffix, lr in LRS:
+            be = [best_epoch(args.root, run + suffix, s) for s in args.seeds]
+            if not all(be):
+                continue
+            label = f"B0-{res}, 30 epochs" + (f", lr {lr}" if suffix else "")
+            cands.append((np.mean([b[1] for b in be]), lr, label, be))
+        if not cands:
+            continue
+        best = max(cands)
+        tuned[res] = best[2]
+        for val, lr, label, be in cands:
+            dense = [ap(label, s)[0] for s in seeds_of(label)]
+            tome = [ap(label.replace("B0-", "ToMe-"), s)[0] for s in seeds_of(label.replace("B0-", "ToMe-"))]
+            rows.append(f"| B0-{res} | {lr}{' (chosen)' if lr == best[1] else ''} | {100 * val:.2f} | "
+                        f"{' / '.join(str(b[0] + 1) for b in be)} | {fmt(dense)} | {fmt(tome)} |")
+    if rows:
+        lines += ["", "## Baseline learning rate (chosen by validation AP)", "",
+                  "Each 30-epoch baseline was retrained at lr 1e-4 and 3e-5 (default 3e-4). The lr with the highest mean "
+                  "validation AP over seeds is kept; test AP is shown for all of them.", "",
+                  "| Baseline | lr | Mean best val AP % | Best epoch per seed | Test AP % (B0) | Test AP % (ToMe) |",
+                  "|---|---|---|---|---|---|", *rows, "",
+                  "| B5 | Tuned baseline | ΔAP mean over seeds [95% scene bootstrap] | Per-seed ΔAP |", "|---|---|---|---|"]
+        for _, _, tag in B5:
+            for res, label in tuned.items():
+                for name in (label, label.replace("B0-", "ToMe-")):
+                    c = contrast(f"B5 {tag}, learned, K=3", name)
+                    if c:
+                        lines.append(f"| {tag} | {name} | {c} |")
+
+    # Vehicle masking: does the decision depend on the vehicles themselves?
+    mask_rows = []
+    for exp, label in MASKED:
+        got = [args.root / f"dotafull-{exp}" / f"seed{s}" / "vehicle_masking_test_cuda.json" for s in args.seeds]
+        got = [json.loads(g.read_text())["summary"] for g in got if g.is_file()]
+        if not got:
+            continue
+        orig = [100 * g["ap"]["original"] for g in got]
+        target = [100 * g["ap"]["target"] for g in got]
+        sham = [100 * np.mean([v for k, v in g["ap"].items() if k.startswith("sham")]) for g in got]
+        rec = [g["positive_recalled_at_0_5"]["target"] for g in got]
+        eff = [100 * g["ap_effect_ci"]["sham_minus_target"][0] for g in got]
+        lo = [100 * g["ap_effect_ci"]["sham_minus_target"][1] for g in got]
+        hi = [100 * g["ap_effect_ci"]["sham_minus_target"][2] for g in got]
+        mask_rows.append(f"| {label} | {len(got)} | {fmt(orig)} | {fmt(sham)} | {fmt(target)} | {fmt(rec, 1)} / {got[0]['positive']} | "
+                         f"{' / '.join(f'{e:+.1f} [{a:+.1f}, {b:+.1f}]' for e, a, b in zip(eff, lo, hi))} |")
+    if mask_rows:
+        lines += ["", "## Vehicle masking on the test split", "",
+                  "Every small-vehicle box (difficult included) of each positive scene is filled with grey (RGB 128). Each "
+                  "sham fills the same number of pixels elsewhere in the scene by rigidly moving each group of overlapping "
+                  "boxes (three placements). Negatives are unchanged. A model that reads the vehicles loses more AP under the "
+                  "vehicle mask than under the sham.", "",
+                  "| Model | Seeds | AP % original | AP % sham mask | AP % vehicle mask | Positives recalled, vehicle mask | "
+                  "Sham − vehicle ΔAP pp per seed [95% CI] |", "|---|---|---|---|---|---|---|", *mask_rows]
+
+    # Same-session timing.
+    timing = {}
+    for batch, exp in ((1, "runtime"), (4, "runtime_b4")):
+        path = args.root / f"dotafull-{exp}" / "seed0" / "runtime_cuda.json"
+        if not path.is_file():
+            continue
+        rt = json.loads(path.read_text())
+        if batch == 1:
+            lines += ["", "## Eager FP32 timing (same session, arms interleaved)", "",
+                      f"{rt['hardware']}, four test canvases, {rt['warmup']} warm-up and {rt['iters']} measured iterations per arm. "
+                      "Median batch time and images/s.", "", "| Arm | Batch 1 p50 ms | Batch 4 img/s |", "|---|---|---|"]
+            timing.update({k: [f"{v['p50_ms']:.2f}", "—"] for k, v in rt["metrics"].items()})
+        else:
+            for k, v in rt["metrics"].items():
+                timing.setdefault(k, ["—", "—"])[1] = f"{v['images_per_second']:.0f}"
+    if timing:
+        lines += [f"| {k.replace('policy_budget_tiled_cov2', 'tiled γ = 2')} | {a} | {b} |" for k, (a, b) in timing.items()]
     lines += ["", "Bootstrap intervals cover scene sampling only. Each table compares several methods, so a few intervals "
               "excluding zero can arise by chance.", ""]
     args.dest.write_text("\n".join(lines))

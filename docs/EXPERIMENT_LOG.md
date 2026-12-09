@@ -384,3 +384,18 @@ The pilot (64 training scenes, no validation split, 109 test scenes with 19 posi
 - **Not yet done:** baseline learning-rate tuning (B0 peaks at epoch 1–12 of 30), a full-scale masking control, and re-timing.
 - **Run time:** all 9 job streams (3 seeds × chain / 30-epoch B0-224 / 30-epoch B0-448) ran in parallel on the RTX 6000 Ada in 35 minutes (about 50 s per epoch, canvases read from the `.npy` cache).
 
+## 2026-12-09 · Full-scale DOTA follow-up: tuned baselines, masking, timing
+
+Generated tables: [DOTA_FULL.md](DOTA_FULL.md). Summary: [DOTA4K_STATE.md](DOTA4K_STATE.md) §0.
+
+- **Baseline lr sweep** (30 epochs at 3e-4 / 1e-4 / 3e-5, three seeds each):
+  - Test AP, B0-448: 91.96 / 92.92 / **94.90**%. B0-224: 90.20 / 87.02 / 92.10%.
+  - Validation picked 1e-4 for both; it sits near its ceiling (96–98% AP on 122 scenes).
+  - B5 γ = 2 vs the validation-chosen B0-448: +1.08 [−1.28, +3.59] pp, not significant. B0-448 at 3e-5 tops B5 on test.
+  - B5 γ = 2 vs the validation-chosen B0-224: +6.98 [+3.22, +10.39] pp.
+- **Vehicle masking (test, every small-vehicle box incl. difficult, vs three equal-area shams).**
+  - Vehicle-minus-sham AP cost: B0-224 0.2–1.1 pp, B0-448 1.2–1.9, B5 γ = 0 1.3–1.6, B5 γ = 2 1.2–3.5 per seed.
+  - Positives still recalled with the vehicles masked: 190–208 of 211. Context still carries the task.
+- **Timing, same session.** Batch-1 p50: B0-224 4.38 ms, B0-448 7.54 ms, three tiled looks 15.8 ms. Batch-4 throughput: 243 img/s for B0-448 vs 191 for B5. A contended run (another user at 30% GPU) is archived as `runtime_cuda_contended.json`.
+- **SwanLab:** these runs streamed online from hw02 (project `saccadevit`).
+
