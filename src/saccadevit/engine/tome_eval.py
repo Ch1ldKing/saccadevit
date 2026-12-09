@@ -108,6 +108,6 @@ def run(cfg):
     (out / f"paired_{cfg.eval.split}.json").write_text(json.dumps(summary, indent=2, allow_nan=False))
     OmegaConf.save(cfg, out / "config.yaml")
     tracker = Tracker(cfg, "tome")
-    tracker.log({f"{name}/{k}": metrics[name][k] for name in metrics for k in ("ap", "accuracy")})
+    tracker.result({f"{cfg.eval.split}_{name}_{k}": metrics[name][k] for name in metrics for k in ("ap", "accuracy")})
     tracker.finish()
     print(json.dumps(summary, indent=2))

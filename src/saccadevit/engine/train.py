@@ -114,7 +114,7 @@ def run(cfg) -> None:
         score = val.get(metric)
         rec = {"epoch": epoch, "val_acc": val.get("val_acc"), **({"val_ap": val["val_ap"]} if "val_ap" in val else {}),
                "time": time.time() - t0, **{k: float(v) / (step + 1) for k, v in running.items()}}
-        tracker.log({f"epoch/{k}": v for k, v in rec.items()}, step=global_step)
+        tracker.log({f"epoch/{k}": v for k, v in rec.items() if k != "epoch"}, step=global_step)
         print(json.dumps(rec))
         log.write(json.dumps(rec) + "\n")
         log.flush()
@@ -126,6 +126,6 @@ def run(cfg) -> None:
             torch.save(ckpt, out / "best.pt")
     result = f"fixed {cfg.train.epochs} epochs -> last.pt" if fixed_epochs else f"best {metric} {best:.4f} -> best.pt"
     (out / "done").write_text(result + "\n")
-    tracker.log({f"best/{metric}": best} if not fixed_epochs else {}, step=global_step)
+    tracker.result({f"best_{metric}": best} if not fixed_epochs else {})
     tracker.finish()
     print(result)

@@ -75,5 +75,7 @@ def run(cfg):
     for r in report:
         name = r["policy"] if r["draw_seed"] is None else f"random_{r['draw_seed']}"
         tracker.log({f"{name}/ap": r["ap"], f"{name}/accuracy": r["accuracy"], f"{name}/any_hit": r["any_hit"]}, step=r["k"])
+        if r["k"] == cfg.model.k_max and r["policy"] != "random":
+            tracker.result({f"{cfg.eval.split}_{name}_K{r['k']}_ap": r["ap"], f"{cfg.eval.split}_{name}_K{r['k']}_any_hit": r["any_hit"]})
     tracker.finish()
     print(out / "policy_budget.json")

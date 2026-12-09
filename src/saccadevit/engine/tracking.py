@@ -1,4 +1,8 @@
-"""Optional SwanLab tracking (`log.swanlab`). One run per (experiment, seed, command), grouped by experiment."""
+"""Optional SwanLab tracking (`log.swanlab`). One run per (experiment, seed, command), grouped by experiment.
+
+Curves (`log`) are for values with a meaningful x-axis (optimizer step, number of looks). One-shot results
+(`result`) go into the run config under `result/`, so they appear as columns of the run table instead of
+single-point charts, which SwanLab draws as empty panels."""
 
 import subprocess
 from pathlib import Path
@@ -31,6 +35,10 @@ class Tracker:
     def log(self, metrics: dict, step: int | None = None) -> None:
         if self.run is not None:
             self.run.log({k: float(v) for k, v in metrics.items() if v is not None}, step=step)
+
+    def result(self, metrics: dict) -> None:
+        if self.run is not None:
+            self.run.config.update({f"result/{k}": float(v) for k, v in metrics.items() if v is not None})
 
     def finish(self) -> None:
         if self.run is not None:
