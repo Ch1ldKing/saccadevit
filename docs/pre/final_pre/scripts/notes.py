@@ -19,12 +19,15 @@ NOTES = {
        "line at the top, resized to five by five patches, and passed through all twelve blocks. Finally a GRU adds the new "
        "evidence to its state and predicts the class. In sequential mode the state returns to the policy and aims the next "
        "look.",
-    5: "Each module has one job. The coarse look tells the model roughly what the scene is. Aim decides where to look and how "
-       "large the crop is. Look is the only expensive step, and it runs on 25 tokens instead of 196. Accumulate merges the "
-       "looks and stops when the prediction entropy falls below a threshold. Training has three stages. After the full-image "
-       "baseline, in Stage A the model learns to read glimpses at fixations given by a teacher. In Stage B the policy is "
-       "trained with REINFORCE. The reward is how much each look raises the log-probability of the correct class, so no "
-       "fixation labels are needed.",
+    5: "We train in three stages, and the only label we ever use is the class label.\n\nStage 0 is the normal ViT on the"
+       " resized image. This is our baseline.\n\nIn Stage A the model learns to read a look. A teacher tells it where to"
+       " look, sometimes the right place, sometimes a random one.\n\nIn Stage B the model learns where to look by "
+       "itself. Its reward is simple: how much a look makes it more confident in the correct class.\n\nThe chart shows "
+       "what each stage adds. Look at CUB on the left. After Stage A, if we let the model look at random places, it "
+       "gets only 40 percent. If we show it the right places, the dashed bar, it gets 69. So it can read, but it does "
+       "not know where to look. After Stage B it reaches 66, close to that ceiling, without ever seeing a location "
+       "label.\n\nOn the Canvas benchmark on the right, the target is small. Random looks almost always miss it, so "
+       "accuracy is 6 percent. After Stage B the model reaches 48, well above the 35 of the full-image baseline.",
     6: "Before the details, the main results. Learned fixations beat a saliency baseline by 17.7 points. On small targets, one "
        "25-token look is 5 points more accurate than resizing and 1.2 times faster. At 768 resolution we run at 6.2 times the "
        "throughput of the native-resolution ViT and lose 5.7 points. A single checkpoint covers a range of budgets. The limit "
