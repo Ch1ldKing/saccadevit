@@ -369,11 +369,18 @@ Raw outputs and checkpoints are in hw02 `~/saccadevit-validation/clean/` (revisi
 - **The unused train scenes** (250 eligible) contain only 40 positives.
 - **hw02 is shared:** another user's process took 44 GB, and the seed-0 ToMe evaluation of `b0_full_flops` ran out of memory. It was re-run with the same checkpoint.
 
-## 2026-12-09 · Full-scale DOTA protocol (setup; results pending)
+## 2026-12-09 · Full-scale DOTA protocol and results
 
 The pilot (64 training scenes, no validation split, 109 test scenes with 19 positives) is too small to support any claim, so DOTA is being rerun at full scale on hw02 (`configs/exp/dotafull/`, RUNBOOK "Full-scale DOTA").
 
 - **Data:** every DOTA v1.5 image except those whose small vehicles are all marked difficult. Train 1,093 (637 positive) and val 122 (71) come from the DOTA train split (stratified, split seed 0). Test is the DOTA validation split: 394 scenes, 211 positive, 10,290 non-difficult small vehicles. Images come from the pinned revision's parquet shards. These hold the original JPEG bytes; the pilot's datasets-server copies were re-encoded (mean absolute pixel difference 0.8–1.5, same row ids and annotations, checked on all 123 pilot rows).
 - **Training:** B0-224 10 epochs, then Stage A 10 and Stage B 10 (γ = 0 and 2); 30-epoch B0-224 and B0-448 at equal step budget. Every run keeps `best.pt` by validation AP. Seeds 0–2, each recorded with the split seed and code revision in `run_info.json`.
 - **Tracking:** SwanLab project `saccadevit` (offline on hw02, then synced).
+- **Results** (test AP, mean ± SD over seeds 0–2; generated table: [DOTA_FULL.md](DOTA_FULL.md)):
+  - B0-224 (30 epochs) 90.20 ± 2.05%; B0-448 91.96 ± 1.09%; ToMe-224 90.06%; ToMe-448 91.91%.
+  - B5 γ = 0, K = 3: 90.75 ± 1.10%. B5 γ = 2, K = 3: 94.00 ± 1.83%.
+  - B5 γ = 2 vs B0-448: +2.04 [+0.12, +4.11] pp (one of three seeds negative). Vs B0-224: +3.80 [+1.15, +6.36]. Vs γ = 0: +3.25 [+1.52, +5.02].
+- **Hits on 211 positive scenes at K = 3:** learned γ = 2 50.9%, learned γ = 0 32.4%, saliency 20.4%, random 9.2%. With box supervision in the reward, the policy now localises vehicles better than saliency, reversing the pilot.
+- **Not yet done:** baseline learning-rate tuning (B0 peaks at epoch 1–12 of 30), a full-scale masking control, and re-timing.
+- **Run time:** all 9 job streams (3 seeds × chain / 30-epoch B0-224 / 30-epoch B0-448) ran in parallel on the RTX 6000 Ada in 35 minutes (about 50 s per epoch, canvases read from the `.npy` cache).
 

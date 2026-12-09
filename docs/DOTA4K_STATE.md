@@ -2,7 +2,46 @@
 
 This page records where the DOTA 4K small-vehicle study stands after the newpc training state was lost. The reference baseline is now the **Tier 3** chain: rebuilt entirely on `hw02` from this repository, over three seeds. Earlier numbers are kept only as reference. Hand-written results for each run are in [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md); the method itself is defined in [MODEL.md](MODEL.md).
 
-> **Scale caveat (2026-12-09).** Every DOTA number on this page comes from the pilot protocol: 64 training scenes, no validation split, 109 test scenes with 19 positives. B0 memorises the training set within about 80 steps. These results are preliminary and support no claim. The full-scale rerun (`configs/exp/dotafull/`, RUNBOOK "Full-scale DOTA") trains on 1,093 scenes, selects checkpoints on 122 held-out training scenes, and tests on all 394 eligible DOTA validation scenes (211 positives). Its results will replace the tiers below.
+> **Scale caveat (2026-12-09).** Sections 1–6 below describe the pilot protocol: 64 training scenes, no validation split, 109 test scenes with 19 positives. B0 memorises that training set within about 80 steps, so pilot results are preliminary and support no claim. The full-scale rerun in section 0 supersedes them wherever the two disagree.
+
+## 0. Full-scale results (2026-12-09, hw02, seeds 0–2)
+
+Protocol: RUNBOOK "Full-scale DOTA"; generated tables: [DOTA_FULL.md](DOTA_FULL.md). Every eligible DOTA v1.5 image is used. Train has 1,093 scenes and val 122 (held out from the DOTA train split, used only to keep `best.pt` by AP). Test has 394 DOTA validation scenes (211 positive). The test set's 4K-tier stratum (109 scenes, 19 positive) is exactly the pilot test set. Training budget: chain = 10 + 10 + 10 epochs; full-image baselines 30 epochs.
+
+| Method (test, K = 3 for B5) | Test AP % | 4K-tier AP % | Hits on positives |
+|---|---|---|---|
+| B0-224, 30 epochs | 90.20 ± 2.05 | 89.18 ± 3.44 | — |
+| ToMe-224, 30 epochs | 90.06 ± 2.06 | 87.49 ± 3.53 | — |
+| B0-448, 30 epochs | 91.96 ± 1.09 | 87.01 ± 1.59 | — |
+| ToMe-448, 30 epochs | 91.91 ± 1.06 | 86.43 ± 0.69 | — |
+| B5 γ = 0, learned | 90.75 ± 1.10 | 92.58 ± 0.84 | 32.4% |
+| B5 γ = 2, learned | **94.00 ± 1.83** | 92.89 ± 0.80 | **50.9%** |
+| Saliency positions on the γ = 2 weights | 91.05 ± 2.54 | 92.46 ± 2.33 | 20.4% |
+| Random positions on the γ = 2 weights | 89.78 ± 1.53 | 90.15 ± 1.05 | 9.2% |
+
+Paired contrasts (B5 γ = 2, K = 3, minus baseline; mean over seeds, 95% scene bootstrap):
+
+- vs B0-224 (30 epochs): +3.80 [+1.15, +6.36] pp (per seed +1.4 / +7.1 / +2.9).
+- vs B0-448: +2.04 [+0.12, +4.11] pp (per seed −1.0 / +2.9 / +4.2).
+- vs ToMe-448: +2.09 [+0.15, +4.16] pp.
+- vs saliency positions on the same weights: +2.95 [+0.98, +4.93] pp.
+- vs γ = 0: +3.25 [+1.52, +5.02] pp. Pooled hits: 166 gained, 49 lost.
+
+What changes relative to the pilot:
+
+1. **With the coverage reward, the learned policy finds vehicles.** Half of the positive scenes are hit within three looks, against 20% for saliency and 9% for random positions. In the pilot, saliency led (30 vs 20 of 57). With γ = 0, learned positions still beat saliency on hits (32% vs 20%), but by much less.
+2. **The AP gain now comes with localisation.** In the pilot, learned positions beat random ones by 8.7 pp AP with no extra hits. Here γ = 2 adds both hits (+19 pp of positives over γ = 0) and AP (+3.3 pp).
+3. **B5 γ = 2 has the highest test AP of any method.** Its intervals against B0-224, B0-448, ToMe and saliency all exclude zero. Against B0-448 the margin is small (lower bound +0.12) and one seed of three is negative. Seven contrasts per variant are listed, so treat the 448 result as suggestive.
+4. **Without the coverage term (γ = 0), B5 does not beat the full-image baselines** (−1.2 pp vs B0-448, +0.6 pp vs B0-224, intervals cross zero).
+5. **B0-448 now beats B0-224 (91.96 vs 90.20)**, as resolution should. In the pilot the reverse held, an artifact of the 64-scene training set.
+
+Caveats:
+
+- **Baseline selection.** Full-image B0 still peaks early: best validation epoch 1–12 of 30 at lr 3e-4. No baseline learning rate was tuned. A tuned B0-448 could close the 2 pp gap.
+- **γ = 2 was chosen on the pilot sweep, not on this test set.** Only γ = 0 and 2 were run at full scale.
+- **Latency and runtime were not re-measured.** They do not depend on weights. Three tiled looks take about 15.9 ms at batch 1, against 3.0 ms for B0-448 (pilot timing on the same GPU), so B5 is still about 5× slower.
+- **The coverage reward uses box labels in training.** The method is no longer label-only (see open problem 3).
+- **The masking control was not repeated at full scale.** Whether the full-scale B0 also solves the task from context is untested.
 
 ## What survives, what is lost
 
