@@ -223,7 +223,8 @@ def hub_records(dest, split, images):
             for row in batch.to_pylist():
                 w, h, obj = row["width"], row["height"], row["objects"]
                 boxes = [list(b) for c, b, d in zip(obj["category"], obj["bbox"], obj["difficult"]) if c == 10 and not d]
-                records.append({"id": idx, "width": w, "height": h, "boxes": boxes,
+                hard = [list(b) for c, b, d in zip(obj["category"], obj["bbox"], obj["difficult"]) if c == 10 and d]
+                records.append({"id": idx, "width": w, "height": h, "boxes": boxes, "difficult_boxes": hard,
                                 "four_k": max(w, h) >= 3840 and min(w, h) >= 2160,
                                 "difficult_only": 10 in obj["category"] and not boxes})
                 jpg = images / f"{idx}.jpg"

@@ -1,0 +1,15 @@
+# Same-session eager FP32 timing at batch 1 on four test canvases: B0/ToMe-224 and -448 (30-epoch checkpoints),
+# B5 learned/saliency on the 14x14 and tiled 28x28 grids, and the gamma = 2 checkpoint. Run alone on the GPU.
+_base_: policy_budget_tiled.yaml
+model:
+  coarse_tiles: 1
+eval:
+  device: cuda
+  half: false
+  graph: false
+  warmup: 12
+  iters: 48
+  cpu_threads: 2
+  runtime_dir: dotafull
+  runtime_baselines: [tome_224_long, tome_448_long]
+  extra_tiled: [policy_budget_tiled_cov2]

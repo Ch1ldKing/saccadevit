@@ -1,4 +1,8 @@
-"""Paired vehicle-box masking of the 109-image DOTA-4K validation cohort with B0-224."""
+"""Paired vehicle-box masking on DOTA: every small-vehicle box (difficult included) vs matched sham masks.
+
+Pilot: the 109-scene 4K-tier validation cohort (annotations from the datasets-server pages).
+Full scale (--split test): the dotafull test split, annotations from the manifest's boxes/difficult_boxes.
+Full-image models score the image once; saccade models (a policy_budget config) score the last of K learned looks."""
 import argparse
 import hashlib
 import json
@@ -14,6 +18,7 @@ from saccadevit.engine.common import disable_tf32
 from saccadevit.config import load_config
 from saccadevit.data.dota import DOTA
 from saccadevit.models import build_model
+from saccadevit.models.saccade import SaccadeViT
 
 SHAMS = 3
 
@@ -93,32 +98,48 @@ def masked_image(image, mask):
     return masked
 
 
+def manifest_objects(row):
+    """The datasets-server `objects` layout rebuilt from a full-protocol manifest row (small vehicles only)."""
+    boxes = row["boxes"] + row["difficult_boxes"]
+    return {"category": [10] * len(boxes), "bbox": boxes, "difficult": [False] * len(row["boxes"]) + [True] * len(row["difficult_boxes"])}
+
+
 @torch.inference_mode()
-def evaluate(cfg, cache, device="cpu"):
+def evaluate(cfg, cache, device="cpu", split="val"):
     # Load every trained parameter strictly. No external pretrained weights are needed.
     cfg.model.pretrained = False
     model = build_model(cfg.model)
     model.load_state_dict(torch.load(cfg.eval.ckpt, map_location="cpu", weights_only=True)["model"], strict=True)
     model.to(device).eval()
-    ds = DOTA(cfg.data.root, "val", cfg.data.img_size, *model.backbone.norm_stats)
+    ds = DOTA(cfg.data.root, split, cfg.data.img_size, *model.backbone.norm_stats, image_width=cfg.data.get("image_width") or 3840)
     pages, rows = {}, []
     for i, row in enumerate(ds.rows):
         source = ds[i]["image"]
 
         def score(img):
-            return model(img[None].to(device)).softmax(-1)[0, 1].item()
+            x = img[None].to(device)
+            if isinstance(model, SaccadeViT):
+                logits = model(x, policy="learned", greedy=True, k=cfg.model.k_max, keep_ratio=cfg.eval.keep_ratio,
+                               scale_index=cfg.eval.scale_index).logits[-1]
+            else:
+                logits = model(x)
+            return logits.float().softmax(-1)[0, 1].item()
 
         orig = score(source)
         target_score, shams = orig, [orig] * SHAMS
         easy, difficult, pixels = len(row["boxes"]), 0, 0
         if easy:
-            page = (row["id"] // 50) * 50
-            if page not in pages:
-                pages[page] = fetch_page(cache, "validation", page)
-            raw = pages[page][row["id"] - page]
-            if raw["row_idx"] != row["id"] or (raw["row"]["width"], raw["row"]["height"]) != (row["width"], row["height"]):
-                raise ValueError("Source image and manifest are misaligned")
-            boxes, difficult, content = geometry(row, raw["row"]["objects"], ds.width, ds.height)
+            if "difficult_boxes" in row:
+                objects = manifest_objects(row)
+            else:
+                page = (row["id"] // 50) * 50
+                if page not in pages:
+                    pages[page] = fetch_page(cache, "validation", page)
+                raw = pages[page][row["id"] - page]
+                if raw["row_idx"] != row["id"] or (raw["row"]["width"], raw["row"]["height"]) != (row["width"], row["height"]):
+                    raise ValueError("Source image and manifest are misaligned")
+                objects = raw["row"]["objects"]
+            boxes, difficult, content = geometry(row, objects, ds.width, ds.height)
             target = np.zeros(source.shape[-2:], dtype=bool)
             mask_boxes(target, boxes)
             components = groups(boxes)
@@ -175,10 +196,10 @@ def summarize(rows):
                 ap_effect_ci=effect(ap), positive_score_effect_ci=effect(prob))
 
 
-def result_table(summary, device="cpu"):
-    lines = ["# B0-224 vehicle masking on DOTA-4K", "",
+def result_table(summary, device="cpu", title="B0-224 vehicle masking on DOTA-4K", what="one frozen seed-0 checkpoint"):
+    lines = [f"# {title}", "",
              f"Supplementary {device.upper()} FP32 evaluation on letterboxed DOTA-v1.5 validation images, "
-             "one frozen seed-0 checkpoint. Each sham translates groups of overlapping real boxes. "
+             f"{what}. Each sham translates groups of overlapping real boxes. "
              "All translated pixels stay inside scene content and outside every target mask. "
              "Negative images are unchanged in every condition.", "",
              "| Condition | Positive-class AP (%) | Mean positive score (%) | Positives recalled |",
@@ -206,13 +227,15 @@ if __name__ == "__main__":
     parser.add_argument("--config", default="configs/exp/dota4k/b0_full.yaml")
     parser.add_argument("--cache", type=Path, default=Path("input/datasets/dota4k/rows"))
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--split", default="val", help="val (pilot cohort) or test (dotafull)")
+    parser.add_argument("overrides", nargs="*", help="config overrides, e.g. seed=1")
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True, parents=True)
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, args.overrides)
     torch.set_num_threads(4)
     if args.device == "cuda":
         disable_tf32(torch.device(args.device))
-    rows = evaluate(cfg, args.cache, args.device)
+    rows = evaluate(cfg, args.cache, args.device, args.split)
     summary = summarize(rows)
     output = Path(cfg.out_dir)
     prior = output / "fixations_val_full.npz"
@@ -225,8 +248,9 @@ if __name__ == "__main__":
                   config=args.config, bootstrap="10000 scene-stratified paired draws; percentile 95%; seed 0",
                   fill_rgb=[128,128,128], summary=summary, images=rows)
     output.mkdir(parents=True, exist_ok=True)
-    stem = "vehicle_masking_val_cuda" if args.device == "cuda" else "vehicle_masking_val"
+    stem = f"vehicle_masking_{args.split}" + ("_cuda" if args.device == "cuda" else "")
     path = output / f"{stem}.json"
     path.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
-    (output / f"{stem}.md").write_text(result_table(summary, args.device))
+    title = "B0-224 vehicle masking on DOTA-4K" if args.split == "val" else f"{cfg.name} vehicle masking, DOTA {args.split} split"
+    (output / f"{stem}.md").write_text(result_table(summary, args.device, title, f"seed {cfg.seed}, `{cfg.eval.ckpt}`"))
     print(json.dumps(summary, indent=2))

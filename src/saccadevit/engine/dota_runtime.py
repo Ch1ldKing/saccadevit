@@ -52,8 +52,9 @@ def run(cfg):
 
     arms, checkpoints = {}, {"B5": b5_sha}
     merge_counts = {}
-    for res in (224, 448):
-        baseline = load_config(f"configs/exp/dota4k/tome_{res}.yaml", [f"seed={cfg.seed}"])
+    family = Path("configs/exp") / cfg.eval.get("runtime_dir", "dota4k")
+    for res, name in zip((224, 448), cfg.eval.get("runtime_baselines", ["tome_224", "tome_448"])):
+        baseline = load_config(family / f"{name}.yaml", [f"seed={cfg.seed}"])
         full, sha = load_checkpoint(baseline, dev)
         merged = copy.deepcopy(full)
         patch_vit(merged.backbone.vit, baseline.eval.tome_revision)
@@ -65,7 +66,7 @@ def run(cfg):
     for policy, k in [("learned", 1), ("learned", 3), ("saliency", 2)]:
         arms[f"{policy}-K{k}"] = partial(b5, k=k, policy=policy, greedy=True,
                                          keep_ratio=cfg.eval.keep_ratio, scale_index=cfg.eval.scale_index)
-    tiled_cfg = load_config("configs/exp/dota4k/policy_budget_tiled.yaml", [f"seed={cfg.seed}"])
+    tiled_cfg = load_config(family / "policy_budget_tiled.yaml", [f"seed={cfg.seed}"])
     tiled, tiled_sha = load_checkpoint(tiled_cfg, dev)
     if tiled_sha != b5_sha:
         raise ValueError("The two proposal grids must share the same B5 checkpoint")
@@ -73,7 +74,7 @@ def run(cfg):
         arms[f"tiled-{policy}-K{k}"] = partial(tiled, k=k, policy=policy, greedy=True,
                                               keep_ratio=cfg.eval.keep_ratio, scale_index=cfg.eval.scale_index)
     for name in cfg.eval.get("extra_tiled", []):  # other tiled checkpoints, e.g. a different Stage-B reward
-        extra_cfg = load_config(f"configs/exp/dota4k/{name}.yaml", [f"seed={cfg.seed}"])
+        extra_cfg = load_config(family / f"{name}.yaml", [f"seed={cfg.seed}"])
         extra, checkpoints[name] = load_checkpoint(extra_cfg, dev)
         for k in (1, 3):
             arms[f"{name}-learned-K{k}"] = partial(extra, k=k, policy="learned", greedy=True,

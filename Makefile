@@ -270,7 +270,7 @@ sweep_dota_coverage: ## full DOTA chain per seed (B0 40/480/800 steps, ToMe, Sta
 	done
 	$(UV) run python scripts/dota_sweep_report.py --seeds $(SEEDS)
 
-.PHONY: setup_dota_full full_dota report_dota_full sync_swanlab
+.PHONY: setup_dota_full full_dota report_dota_full tune_dota_full mask_dota_full runtime_dota_full sync_swanlab
 setup_dota_full: ## all DOTA v1.5 images: stratified train/val from the train split, test = validation split, pre-rendered UHD canvases
 	$(UV) run --with pyarrow python scripts/prepare_dota4k.py input/datasets/dota_full --protocol full $(ARGS)
 full_dota: ## full-scale DOTA per seed: B0-224 chain (Stage A, Stage B with gamma 0 and 2), 30-epoch B0-224/B0-448, ToMe, tiled position study on test
@@ -282,6 +282,16 @@ full_dota: ## full-scale DOTA per seed: B0-224 chain (Stage A, Stage B with gamm
 	$(MAKE) report_dota_full
 report_dota_full: ## regenerate docs/DOTA_FULL.md from output/dotafull-*
 	$(UV) run python scripts/dota_full_report.py $(ARGS)
+tune_dota_full: ## baseline lr sweep (3e-5, 1e-4; 3e-4 is full_dota) for 30-epoch B0-224/B0-448, with ToMe, picked by validation AP
+	for s in $(SEEDS); do for lr in lr1e4 lr3e5; do \
+	  for exp in b0_full_long b0_448_long; do $(SV) train $(E)/dotafull/$${exp}_$$lr.yaml seed=$$s $(ARGS) || exit 1; done; \
+	  for exp in tome_224_long tome_448_long; do $(SV) tome $(E)/dotafull/$${exp}_$$lr.yaml seed=$$s eval.device=cuda $(ARGS) || exit 1; done; \
+	done; done
+mask_dota_full: ## vehicle vs matched-sham masking on the test split: B0-224/448 (30 epochs) and B5 gamma 0/2 (tiled K=3)
+	for s in $(SEEDS); do for exp in b0_full_long b0_448_long policy_budget_tiled policy_budget_tiled_cov2; do \
+	  $(UV) run python scripts/dota4k_masking.py --config $(E)/dotafull/$$exp.yaml --split test --device cuda seed=$$s || exit 1; done; done
+runtime_dota_full: ## same-session eager FP32 timing at batch 1 and 4 (run with the GPU otherwise idle)
+	for exp in runtime runtime_b4; do $(SV) dota-runtime $(E)/dotafull/$$exp.yaml seed=0 $(ARGS) || exit 1; done
 sync_swanlab: ## upload offline SwanLab runs (log.mode=offline) to the cloud project
 	for run in output/swanlog/run-*; do $(UV) run swanlab sync $$run || exit 1; done
 

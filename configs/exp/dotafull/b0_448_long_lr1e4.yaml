@@ -1,0 +1,4 @@
+# Baseline learning-rate sweep: b0_448_long at lr 1.0e-4 (default 3e-4). Chosen by validation AP only.
+_base_: b0_448_long.yaml
+train:
+  lr: 1.0e-4

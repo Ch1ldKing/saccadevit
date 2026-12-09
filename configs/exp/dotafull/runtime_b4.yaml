@@ -1,0 +1,3 @@
+_base_: runtime.yaml
+eval:
+  latency_batch: 4
