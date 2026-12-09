@@ -1,24 +1,27 @@
 """Speaking script, one entry per main slide (about ten minutes)."""
 
 NOTES = {
-    1: "Good afternoon, we are Group 3. Our project asks whether a small vision transformer can work the way the eye does: one "
-       "cheap look at the whole scene, then a few sharp looks where it matters. The frame on the right is a 4K drone image. "
-       "The swimmer covers about 0.05 percent of its pixels. Images like this are the reason for the project.",
-    2: "A vision transformer cuts the image into 16-pixel patches and pays for every one of them, and attention grows with the "
-       "square of the token count. A 224 image is 196 tokens, a 768 image about 2,300, a 4K frame more than 32,000. So in "
-       "practice everyone resizes to 224. The figure shows the cost: a 49-pixel target becomes about 14 pixels and can no "
-       "longer be recognised. Our idea is to keep the backbone and read native pixels only where they matter.",
-    3: "Existing work falls into three groups. Token pruning and merging, such as DynamicViT, ToMe and CAIT, reduce tokens "
-       "inside the network, but those tokens come from the resized image, so lost detail stays lost. One-look selection, such "
-       "as FocusViT, keeps the top-K patches once and cannot revise that choice. Coarse-to-fine glimpse models are closest to "
-       "us, but they were shown with larger backbones. The open question is whether a 5.7-million-parameter ViT can learn "
-       "where to look from the class label alone, and whether that pays off in measured time.",
-    4: "This is the model. There is one ViT-Tiny, drawn in blue, and it is called twice. First, the image is resized to 224 "
-       "and passed through the first two blocks only. That gives a 14 by 14 context map and a first guess. Second, the policy "
-       "picks one of 196 cells and one of four crop sizes. Third, that crop is taken from the native-resolution image, the red "
-       "line at the top, resized to five by five patches, and passed through all twelve blocks. Finally a GRU adds the new "
-       "evidence to its state and predicts the class. In sequential mode the state returns to the policy and aims the next "
-       "look.",
+    1: "Good afternoon, we are Group 3. Our project asks whether a small vision transformer can work the way the eye "
+       "does: one cheap look at the whole scene, then a few sharp looks where it matters. The frame on the right is a "
+       "4K drone image. The swimmer covers about 0.05 percent of its pixels. Images like this are the reason for the "
+       "project.",
+    2: "A vision transformer cuts the image into 16-pixel patches and pays for every one of them, and attention grows "
+       "with the square of the token count. A 224 image is 196 tokens, a 768 image about 2,300, a 4K frame more than "
+       "32,000. So in practice everyone resizes to 224. The figure shows the cost: a 49-pixel target becomes about 14 "
+       "pixels and can no longer be recognised. Our idea is to keep the backbone and read native pixels only where "
+       "they matter.",
+    3: "Existing work falls into three groups. Token pruning and merging, such as DynamicViT, ToMe and CAIT, reduce "
+       "tokens inside the network, but those tokens come from the resized image, so lost detail stays lost. One-look "
+       "selection, such as FocusViT, keeps the top-K patches once and cannot revise that choice. Coarse-to-fine "
+       "glimpse models are closest to us, but they were shown with larger backbones. The open question is whether a "
+       "5.7-million-parameter ViT can learn where to look from the class label alone, and whether that pays off in "
+       "measured time.",
+    4: "This is the model. There is one ViT-Tiny, drawn in blue, and it is called twice. First, the image is resized "
+       "to 224 and passed through the first two blocks only. That gives a 14 by 14 context map and a first guess. "
+       "Second, the policy picks one of 196 cells and one of four crop sizes. Third, that crop is taken from the "
+       "native-resolution image, the red line at the top, resized to five by five patches, and passed through all "
+       "twelve blocks. Finally a GRU adds the new evidence to its state and predicts the class. In sequential mode the"
+       " state returns to the policy and aims the next look.",
     5: "We train in three stages, and the only label we ever use is the class label.\n\nStage 0 is the normal ViT on the"
        " resized image. This is our baseline.\n\nIn Stage A the model learns to read a look. A teacher tells it where to"
        " look, sometimes the right place, sometimes a random one.\n\nIn Stage B the model learns where to look by "
@@ -28,55 +31,85 @@ NOTES = {
        "not know where to look. After Stage B it reaches 66, close to that ceiling, without ever seeing a location "
        "label.\n\nOn the Canvas benchmark on the right, the target is small. Random looks almost always miss it, so "
        "accuracy is 6 percent. After Stage B the model reaches 48, well above the 35 of the full-image baseline.",
-    6: "Before the details, the main results. Learned fixations beat a saliency baseline by 17.7 points. On small targets, one "
-       "25-token look is 5 points more accurate than resizing and 1.2 times faster. At 768 resolution we run at 6.2 times the "
-       "throughput of the native-resolution ViT and lose 5.7 points. A single checkpoint covers a range of budgets. The limit "
-       "is also clear: at 4K the fixation grid is too coarse, and on DOTA the resized baseline remains best.",
-    7: "We use three controlled benchmarks. CUB has 200 bird species at 448 pixels, with boxes and part labels that let us "
-       "build an oracle. Canvas is our own synthetic benchmark: a CIFAR-100 image of 32 to 56 pixels is placed on a 512 or 768 "
-       "canvas with eight distractors, so the answer depends on one small region. CIFAR-100 upsampled to 224 is the control: "
-       "the object fills the frame, and there is nothing local to find.",
-    8: "All baselines use the same backbone. B0 is the full image, resized to 224 or at native resolution. B1 and B2 use our "
-       "glimpse but look at random positions or at saliency peaks. B3 is one look with learned top-K selection, B4 is token "
-       "merging, and the oracle looks at ground-truth boxes. They all share one action space and one Stage-A checkpoint, so "
-       "only the fixations differ. Time is reported as batch-1 latency and batch-64 throughput.",
-    9: "First, does it matter where the model looks? Yes. On CUB, with the same weights and the same glimpse, random looks "
-       "reach 40 percent after three looks, saliency 51, and the learned policy 66. That is 2.4 points below an oracle that "
-       "uses the ground-truth boxes. On Canvas the gap is larger, 48 percent against 15, because saliency is attracted by the "
-       "distractors. So the class label alone teaches the model where to look.",
-    10: "Second, small targets. Each point is one setting of tokens per look and number of looks. At 512, a single 25-token "
-        "look is more accurate than resizing and also faster. At 768 the native ViT has to process 2,304 tokens and drops below "
-        "a thousand images per second. We are 6.2 times faster and lose 5.7 points. Token merging does not help, because it "
-        "starts from the resized image.",
-    11: "Third, on CUB one checkpoint gives the whole curve. With two parallel looks of 100 tokens we reach 79.1 percent, 2.8 "
-        "points above the 224 baseline, on the Pareto front between the two full-image models. The right panel splits the gain "
-        "by bird size: small birds gain almost 8 points, large birds lose 2. The CIFAR control confirms it: when the object "
-        "fills the frame, looking closer does not help.",
-    12: "The ablations show which parts matter. The glimpse type matters most: resizing the whole crop gives 40 percent with "
-        "random looks, a learned top-K selection of patches gives 25. Two components did not help. Removing the offset code "
-        "costs less than a point, and removing the task signal q changes nothing, so we dropped the claim of task conditioning. "
-        "Early stopping and parallel looks keep the accuracy, and parallel looks cut latency from 2.2 to 1.3 milliseconds.",
-    13: "A caution about cost. In FLOPs our model is 45 percent cheaper than the baseline. In milliseconds at batch size 1 it "
-        "is slower. A tiny ViT on a GPU is limited by the overhead of each call, not by the token count, and we make several "
-        "calls. With CUDA graphs and parallel looks the gap shrinks to 1.8 times. So the gain is against native-resolution "
-        "processing, as on the previous slides, and we do not claim a speed-up at batch size 1.",
-    14: "For larger inputs we built three 4K benchmarks. Canvas-4K places the same small targets on a 3840 by 2160 canvas and "
-        "is evaluated zero-shot with the 768 checkpoints. SeaDronesSee is drone footage over open water; the task is whether a "
-        "swimmer is present. DOTA is aerial imagery; the task is whether a small vehicle is present. The real datasets were run "
-        "with one seed, so we treat those results as indicative.",
-    15: "At 4K the model fails for a geometric reason. The policy chooses among 14 by 14 cells, and at 4K one cell is 274 by "
-        "154 pixels. A 128-pixel crop centred on the nearest cell can miss a 70-pixel swimmer completely, as in the left "
-        "figure. Even an oracle restricted to the 14 by 14 grid covers the target in only 9 percent of the Canvas scenes. A "
-        "tiled 28 by 28 grid raises this to 33 percent, and accuracy follows: from 2.9 to 10.9 percent, while the exact centre "
-        "would give 60.9. So recognition works. Localisation is the bottleneck.",
-    16: "DOTA is our negative result. The resized baseline has the best average precision, 92, and the lowest latency. Our best "
-        "configuration reaches 90.9 at 16 milliseconds. With only 19 positive scenes the difference is not significant. The "
-        "masking test explains why resizing wins. If we paint over every one of the 19,062 vehicle boxes, the baseline still "
-        "scores 91.8. The label can be read from the scene context, so this benchmark does not test what our method is built "
-        "for.",
-    17: "To conclude. A light-weight ViT can learn where to look from the class label alone, and its fixations come close to an "
-        "oracle. When targets are small, a few native-resolution looks are more accurate and faster than the alternatives. One "
-        "checkpoint serves many budgets, and parallel looks reduce latency without losing accuracy. We could not show a "
-        "speed-up at batch size 1, a benefit from the task signal, or a win on real 4K tasks. The next steps are finer fixation "
-        "proposals for 4K, and benchmarks in which the target pixels decide the label. Thank you.",
+    6: "Here are the main results before the details.\n\nFirst, where the model looks matters. The looks it learns by "
+       "itself are 18 points more accurate than looking where a saliency map points.\n\nSecond, for small targets our "
+       "model is both more accurate and faster than shrinking the image. With a single look of 25 tokens it gains 5 "
+       "points.\n\nThird, compared with reading every pixel at 768 resolution, it handles 6 times as many images per "
+       "second and loses less than 6 points.\n\nFourth, one trained model can run fast or accurate, just by changing how"
+       " much it looks.\n\nWhat does not work yet: in 4K images the first look lands on the target only 3 to 6 percent "
+       "of the time, and about 13 to 21 percent with a finer grid. And on 4K aerial images, shrinking the image is "
+       "still the best choice.",
+    7: "These are our six benchmarks for testing. CUB-200 is photos of 200 bird species, where telling them apart "
+       "needs fine detail. \nCanvas is our own benchmark: one tiny object in a large noisy picture, so shrinking the "
+       "picture destroys it. \nCIFAR-100 is the control: the object fills the whole picture, so there is nothing small "
+       "to look for.\n\nThe bottom row is 4K. Canvas-4K tests the Canvas model on 4K pictures, without retraining. "
+       "SeaDronesSee is real drone video of the sea, and we ask whether a swimmer is in the frame. DOTA is real aerial"
+       " images, and we ask whether a small vehicle is in the scene. The 4K results come from one seed, so we treat "
+       "them as indicative.",
+    8: "Before the results, who we compare against. The usual way is to shrink the whole image to 224 pixels. The most"
+       " expensive way is to read every pixel at full resolution.\n\nThen three versions of our own model that differ "
+       "only in where they look: at random places, at the most striking places according to a saliency map, and an "
+       "oracle that knows where the object is. Token merging is a recent way to save time inside the ViT.\n\nAll of them"
+       " use the same ViT-Tiny, and the three kinds of looks differ only in where they land. We score accuracy, and "
+       "for the 4K yes-or-no tasks AP, average precision, which checks that images with the target are ranked above "
+       "images without it. We also measure how often a look hits the target, and speed in images per second.",
+    9: "We compare the accuracy of four ways to choose where to look: random, saliency, our learned policy, and an "
+       "oracle. Everything else stays the same.\n\nOn CUB200 dataset, random looks reach 40 percent after three looks, "
+       "the most striking spots 51, and our learned looks 66. That is only 2.4 points below the oracle, which is told "
+       "where the bird is.\n\nOn Canvas the gap is even larger, 33 points: 48 percent against 15, because the saliency "
+       "map is drawn to the distractors. So from the class label alone, the model learns where to look.",
+    10: "Now small targets. Each dot is one setting: how many looks, and how many tokens per look. Up and to the right "
+        "is better. The dotted line is the Pareto front, the best accuracy you can get at each speed. Apart from "
+        "reading every pixel, every point on it is ours.\n\nAt 512, a single small look is 5 points more accurate than "
+        "shrinking the image, and also faster. The best example is three parallel looks of 100 tokens: 59 percent, "
+        "almost as accurate as reading every pixel, at two and a half times the speed. At 768, reading every pixel "
+        "means 2,304 tokens per image. We are 6 times faster and lose less than 6 points.\n\nToken merging does not help,"
+        " because it starts from the shrunken image, where the detail is already gone.",
+    11: "On birds, one trained model gives the whole curve. We choose the number of looks and tokens when we run it, "
+        "with no retraining. The dotted line is again the Pareto front. Between reading every pixel and shrinking the "
+        "image, every point on it is ours, and our fastest settings go beyond token merging.\n\nThe best example is two "
+        "looks of 100 tokens, run together: 79 percent, almost 3 points above shrinking the image, at 70 percent of its"
+        " speed.\n\nThe right chart shows where the gain comes from. Small birds gain 8 points, large birds lose 2. And "
+        "on CIFAR, where the object fills the picture, looking closer does not help at all. So the benefit comes "
+        "exactly from small targets.",
+    12: "Which parts of the model matter? To find out, we remove one part at a time and see how much accuracy we lose. "
+        "The chart shows accuracy on birds after three looks.\n\nTwo things matter. The first is how a look is turned into tokens. We "
+        "shrink the whole crop into 25 tokens, and that gives 40 percent. If instead we keep only the 25 patches that "
+        "look most useful, we get just 25 percent. The second is looking closely at all. If the model only gets one "
+        "rough look at the whole image, accuracy falls to 8 percent.\n\nTwo parts had no effect: the position code and "
+        "the task signal. Removing either changes less than one point, so we dropped our claim about the task signal. "
+        "And two features are free: stopping early, and running the looks in parallel. They keep the same accuracy, and"
+        " parallel looks cut the time from 2.2 to 1.3 milliseconds.",
+    13: "A warning about speed. Our model needs 45 percent less computation than shrinking the image, so you might "
+        "expect it to be faster. For one image at a time, it is actually slower, between 1.8 and 5.7 times.\n\nWhy? A "
+        "tiny model like ViT-Tiny finishes its arithmetic very quickly. Most of the time goes into the fixed cost of "
+        "each call to the GPU, and we make several calls, one per look. So less arithmetic does not mean less time. "
+        "Running all looks together in one call helps, 1.3 instead of 2.2 milliseconds, but it is still slower than "
+        "shrinking.\n\nSo our real speed gain is over reading every pixel, as on the Small Targets slide, where we are "
+        "six times faster. We do not claim to be faster than simply shrinking the image.",
+    14: "Back to the three 4K benchmarks. Here our method does not work, and this slide shows why. In short: the model "
+        "can recognise the target, but it cannot find it.\n\nThe problem is the grid. The model picks where to look from "
+        "a 14 by 14 grid. On a 512 image one cell is small, so picking a cell means looking at the right place. On a 4K"
+        " image one cell is about 270 by 150 pixels, while a swimmer is only about 70 pixels. The look is centred on a "
+        "cell, so if the target sits near the edge of the cell, the look misses it.\n\nThe left picture is a real "
+        "example. Yellow is the closest look the grid allows, red is the swimmer. On the 14 by 14 grid they do not "
+        "overlap at all. On a finer 28 by 28 grid, the look covers 63 percent of the swimmer.\n\nThe right chart counts "
+        "how often the first look covers at least half of the target. Our learned looks manage only 3 to 6 percent, and"
+        " 13 to 21 percent with the finer grid. Even picking the right cell every time gives only 9 to 30 percent, so "
+        "the grid itself is the limit. But when we place the look exactly on the target, the model gets 61 percent of "
+        "Canvas-4K right. So once it sees the target, it recognises it. Finding it is the problem.",
+    15: "On the 4K aerial images, the simplest method wins: shrinking the whole image. It reaches 92 AP and is the "
+        "fastest. Our best setting reaches 90.9 and is almost four times slower. With only 19 images that contain "
+        "vehicles, and one seed, this gap is not significant.\n\nWhy does shrinking win? We tried a simple test. We "
+        "painted out every one of the 19,062 vehicles, so the model cannot see a single car. Shrinking the image still "
+        "scores 91.8. So the model does not need the cars at all. It reads the scene: a parking lot or a road almost "
+        "always has cars. The answer comes from the scene, so looking closely at the vehicles cannot help.\n\nSo at 4K we"
+        " have two different problems. On the previous slide the problem is our method: the grid is too coarse to find "
+        "a small target, and a finer search is our next step. Here the problem is the task: it does not need the "
+        "target, so it cannot show what our method is for.",
+    16: "To conclude. First, the model learns where to look from the class label alone, 18 points better than a "
+        "saliency map. Second, for small targets a few close looks beat shrinking the image: more accurate, and faster."
+        " Third, one trained model can run fast or accurate, chosen at test time.\n\nWhat is not solved yet is finding "
+        "the target in 4K images. Next, we want a finer search for 4K, and tasks where the target itself decides the "
+        "answer.\n\nThank you. We are happy to take questions.",
 }

@@ -226,5 +226,58 @@ def grid_geometry():
     save(fig, "grid_geometry.png")
 
 
+
+# ---------------------------------------------------------------- merged benchmark slide: 16:9 tiles (270 x 152 pt)
+def center_crop(img, aspect):
+    h, w = img.shape[:2]
+    if w / h > aspect:
+        nw = int(round(h * aspect)); x0 = (w - nw) // 2
+        return img[:, x0:x0 + nw]
+    nh = int(round(w / aspect)); y0 = (h - nh) // 2
+    return img[y0:y0 + nh]
+
+
+def grid_wide(images, name, W=270, H=151.9, g=4, interp="antialiased"):
+    cw, ch = (W - 2 * g) / 3, (H - g) / 2
+    fig = fig_pt(W, H)
+    for k, im in enumerate(images):
+        r, c = divmod(k, 3)
+        a = fig.add_axes([c * (cw + g) / W, 1 - (r * (ch + g) + ch) / H, cw / W, ch / H])
+        a.imshow(center_crop(im, cw / ch), interpolation=interp, aspect="auto"); bare(a)
+    save(fig, name)
+
+
+def tile_cub_wide():
+    grid_wide([square(load(WEB / f"cub_{i}.jpg"), 448) for i in [30, 700, 1500, 2402, 4201, 5101]], "tile_cub_wide.png")
+
+
+def tile_cifar_wide():
+    z = np.load(WEB / "cifar100_test.npz")["images"]
+    grid_wide([square(z[i], 224) for i in [0, 3, 7, 12, 19, 27]], "tile_cifar_wide.png", interp="bicubic")
+
+
+def tile_canvas_wide():
+    key = "c512_3"
+    img = load(CAN / f"{key}.png"); b = META[key]["box"]
+    W, H, g = 270, 151.9, 4
+    side = (H - g) / 2
+    fig = fig_pt(W, H)
+    ax = fig.add_axes([0, 0, H / W, 1]); ax.imshow(img); bare(ax)
+    p = 10
+    ax.add_patch(Rectangle((b[0] - p, b[1] - p), b[2] - b[0] + 2 * p, b[3] - b[1] + 2 * p, fill=False, ec=ACCENT, lw=1.1))
+    crop = img[b[1] - p:b[3] + p, b[0] - p:b[2] + p]
+    small = np.asarray(Image.fromarray(img).resize((224, 224), Image.BILINEAR, reducing_gap=3.0))
+    f = 224 / 512
+    seen = small[int(round((b[1] - p) * f)):int(round((b[3] + p) * f)), int(round((b[0] - p) * f)):int(round((b[2] + p) * f))]
+    x = H + g
+    for k, (tile, text) in enumerate([(crop, "native\npixels"), (seen, "after\nresize\nto 224²")]):
+        y = k * (side + g)
+        a = fig.add_axes([x / W, 1 - (y + side) / H, side / W, side / H]); a.imshow(tile, interpolation="nearest"); bare(a)
+        if k == 0:
+            for sp in a.spines.values():
+                sp.set_edgecolor(ACCENT); sp.set_linewidth(1.0)
+        fig.text((x + side + 5) / W, 1 - (y + side / 2) / H, text, fontsize=7.5, color=MUTED, va="center", linespacing=1.15)
+    save(fig, "tile_canvas_wide.png")
+
 if __name__ == "__main__":
     cover(); resize_vs_native(); tile_cub(); tile_canvas(); tile_cifar(); tile_4k(); grid_geometry()

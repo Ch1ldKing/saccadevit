@@ -2,6 +2,10 @@
 from deckkit import *  # noqa: F401,F403
 from deckkit import _frame, _runs  # noqa: F401
 from notes import NOTES
+import slide_benchmarks
+import slide_findings
+import slide_setup
+import slide_tail
 import slide_training
 
 # =================================================================== 1 · title
@@ -85,199 +89,58 @@ s = base(slide_training.TITLE, NOTES[5])
 slide_training.build(s)
 
 # =================================================================== 6 · key findings
-s = base("Key findings",
-         NOTES[6])
-finds = [("+17.7 pt", "Where to look", "Learned fixations against saliency on CUB-200, two looks (95 % CI 16.6 to 18.8)."),
-         ("+5.1 pt", "Small targets", "Over resizing to 224² on Canvas 512², with one 25-token look and 1.2× the throughput."),
-         ("6.2×", "High resolution", "The throughput of a native-resolution ViT on Canvas 768², for 5.7 pt of accuracy."),
-         ("1 model", "Flexible budget", "One checkpoint covers 59 % to 81 % on CUB-200 by changing ρ and K at test time.")]
-for i, (n, h, d) in enumerate(finds):
-    x = X0 + i * 218
-    rule(s, x, 108, 198, INK, h=1)
-    label(s, x, 120, 198, h, color=MUTED)
-    tb(s, x, 140, 198, 50, n, font="Georgia", size=36, bold=True)
-    tb(s, x, 196, 194, 84, d, size=12.5, ls=1.3)
-card(s, X0, 316, CW, 84, accent=True)
-label(s, X0 + 18, 330, 200, "Limit", color=ACCENT)
-tb(s, X0 + 18, 349, 816, 44, "At 4K the 14 × 14 fixation grid is too coarse to find the target, and on DOTA resizing to 224² remains the best model.",
-   size=14.5, ls=1.25)
-caption(s, X0, 420, CW, "CUB-200 and Canvas: mean of three seeds. Confidence intervals from a paired bootstrap over test images. "
-                        "Throughput at batch 64 with CUDA graphs.", h=30)
+s = base(slide_findings.TITLE, NOTES[6])
+slide_findings.build(s)
 
-# =================================================================== 7 · benchmarks
-s = base("Benchmarks: where is the evidence?",
-         NOTES[7])
-bench = [("tile_cub.png", "CUB-200-2011", "200 bird species · 448² · 5,794 test images. Boxes and part labels allow an oracle.",
-          "Fine detail on a localised object", "Six bird photographs from CUB-200"),
-         ("tile_canvas.png", "Canvas 512² and 768²", "One CIFAR-100 target of 32–56 px, eight scrambled distractors, low-frequency noise.",
-          "A small target: resizing destroys it", "Synthetic canvas with one boxed target and its native and resized crops"),
-         ("tile_cifar.png", "CIFAR-100 at 224²", "The 32 px image is upsampled; the object fills the frame.",
-          "Control: nothing local to find", "Six upsampled CIFAR-100 images")]
-for i, (f, name, d, tests, alt) in enumerate(bench):
-    x = X0 + i * 296
-    pic(s, f, x, 100, 260, alt)
-    tb(s, x, 284, 260, 20, name, size=14.5, bold=True)
-    tb(s, x, 308, 260, 50, d, size=11.5, color=MUTED, ls=1.3)
-    rule(s, x, 364, 260, RULE2)
-    label(s, x, 374, 260, "Tests", color=ACCENT, size=8.5)
-    tb(s, x, 388, 260, 20, tests, size=12.5)
-caption(s, X0, 430, CW, "Fig. 4. Test images. In the Canvas tile the red box marks the target; the two crops show it at native "
-                        "resolution and after resizing to 224². Canvas scenes are generated on the fly, so every epoch is new data.", h=30)
+# =================================================================== 7 · benchmarks (all six)
+s = base(slide_benchmarks.TITLE, NOTES[7])
+slide_benchmarks.build(s)
 
 # =================================================================== 8 · baselines, metrics, setup
-s = base("Baselines, metrics and setup",
-         NOTES[8])
-label(s, X0, 100, 400, "Baselines and ablations")
-rule(s, X0, 118, 450, INK)
-kv_rows(s, X0, 118, 450, [("B0-224", "Full image resized to 224², 196 tokens"),
-                          ("B0-native", "Full image at native resolution"),
-                          ("B1 · B2", "Our glimpse, aimed at random or by saliency"),
-                          ("B3", "One look, learned top-K patches (after FocusViT)"),
-                          ("B4 · ToMe", "Token merging inside the ViT (after CAIT)"),
-                          ("Oracle", "Our glimpse, aimed at ground-truth boxes"),
-                          ("A1–A6", "Offset code · early stop · coarse only · task signal · glimpse type")],
-        key_w=78, pitch=30)
-tb(s, X0, 342, 450, 36, "One action space and one Stage-A checkpoint for all, so only the fixations differ.", size=12.5, color=ACCENT, bold=True, ls=1.25)
-label(s, 540, 100, 366, "Metrics")
-rule(s, 540, 118, 366, INK)
-kv_rows(s, 540, 118, 366, [("Accuracy", "Top-1, mean of three seeds"),
-                           ("AP", "Image-level average precision (4K tasks)"),
-                           ("Hit rate", "The look covers at least half of the target"),
-                           ("Time", "p50 latency at batch 1 · images/s at batch 64"),
-                           ("Significance", "Paired bootstrap over test images, 95 % CI")], key_w=78, pitch=27)
-label(s, 540, 276, 366, "Setup")
-rule(s, 540, 294, 366, INK)
-kv_rows(s, 540, 294, 366, [("Backbone", "ViT-Tiny/16, 5.7 M parameters, ImageNet weights"),
-                           ("Budget", "25 to 196 tokens per look (ρ), up to 3 looks (K)"),
-                           ("GPUs", "RTX 5090 D · 4090 · 3090 · 6000 Ada"),
-                           ("Runtime", "bf16; eager and CUDA graphs for every model")], key_w=78, pitch=27)
+s = base(slide_setup.TITLE, NOTES[8])
+slide_setup.build(s)
 
 # =================================================================== 9 · result 1
-s = base("Learned fixations come close to the oracle",
+s = base("Where to Look",
          NOTES[9])
 pic(s, "h1_where.png", X0, 98, 560, "Bar charts: CUB accuracy after 1, 2 and 3 looks for random, saliency, learned and oracle fixations; Canvas accuracy after 3 looks")
-caption(s, X0, 412, 560, "Fig. 5. Same weights and glimpse, different fixations (25 tokens per look). Canvas random and saliency bars use Stage-A weights.")
-stat(s, 646, 104, 260, "+17.7 pt", "learned against saliency on CUB-200, two looks (CI 16.6 to 18.8)", cap_h=34)
-stat(s, 646, 196, 260, "−2.4 pt", "from the ground-truth oracle after three looks (66.4 against 68.8)", cap_h=34)
-rule(s, 646, 290, 260)
-tb(s, 646, 304, 260, 40, "Canvas 512²: 48.0 % learned, 15.2 % saliency, 6.4 % random.", size=12.5, ls=1.3)
-tb(s, 646, 356, 260, 44, "The class label alone teaches the model where to look.", size=14.5, bold=True, color=ACCENT, ls=1.25)
+caption(s, X0, 412, 560, "Fig. 5. Same model, same looks; only where they land changes (25 tokens per look). Canvas random and saliency bars use the Stage-A model.")
+stat(s, 646, 104, 260, "+17.7 pt", "learned looks over saliency looks on CUB-200", cap_h=34)
+stat(s, 646, 182, 260, "−2.4 pt", "below the oracle, which is told where the bird is (66.4 % against 68.8 %)", cap_h=34)
+stat(s, 646, 278, 260, "+32.8 pt", "learned looks over saliency looks on Canvas (48.0 % against 15.2 %)", cap_h=34)
+rule(s, 646, 372, 260)
+tb(s, 646, 384, 260, 44, "From the class label alone, the model learns where to look.", size=14.5, bold=True, color=ACCENT, ls=1.25)
 
 # =================================================================== 10 · result 2
-s = base("Small targets: more accurate, and faster",
+s = base("Small Targets",
          NOTES[10])
-pic(s, "pareto_canvas.png", X0, 98, 630, "Accuracy against throughput on Canvas 512 and 768 for our operating points, B0-224, native B0 and B4")
-caption(s, X0, 420, 630, "Fig. 6. Accuracy against batch-64 throughput on Canvas. Labels give looks × tokens per look. Mean of three seeds.")
-stat(s, 706, 104, 200, "+5.1 pt", "over B0-224 at 1.2× its throughput (512², one look of 25 tokens)", cap_h=50)
-stat(s, 706, 212, 200, "6.2×", "the throughput of native-resolution B0 at 768², for −5.7 pt", cap_h=50)
-rule(s, 706, 318, 200)
-tb(s, 706, 332, 200, 60, "Token merging (B4) reaches 33.7 %: no better than plain resizing.", size=12.5, ls=1.3)
+pic(s, "pareto_canvas.png", X0, 98, 600, "Accuracy against throughput on Canvas 512 and 768 for our operating points, B0-224, native B0 and B4")
+caption(s, X0, 404, 630, "Fig. 6. Each dot is one setting of our model (looks × tokens per look). Up and to the right is better. Mean of three seeds.", h=16)
+tb(s, X0, 426, CW, 70, [[('Dotted line: the Pareto front', {'bold': True}), ', the best accuracy for each speed. Apart from reading every pixel, every point on it is ours; shrinking the image and token merging lie below it.'], [('Best example: ', {'bold': True}), '3 parallel looks of 100 tokens at 512² reach 59.2 %, almost as accurate as reading every pixel (59.7 %) at 2.5× the speed.']], size=11.5, ls=1.3, after=4)
+stat(s, 706, 104, 200, "+5.1 pt", "more accurate than shrinking the image, and 1.2× as fast (512², one look of 25 tokens)", cap_h=50)
+stat(s, 706, 228, 200, "6.2×", "faster than reading every pixel at 768², for 5.7 pt lower accuracy", cap_h=50)
+rule(s, 706, 334, 200)
+tb(s, 706, 348, 200, 60, "Token merging reaches 33.7 %, no better than shrinking: the detail is already gone.", size=12.5, ls=1.3)
 
 # =================================================================== 11 · result 3
-s = base("One checkpoint, budget chosen at test time",
+s = base("Flexible Budget",
          NOTES[11])
-pic(s, "pareto_cub.png", X0, 92, 520, "Accuracy against throughput on CUB-200 for sequential and parallel operating points and the baselines")
-pic(s, "strata.png", 606, 92, 300, "Accuracy difference to B0-224 for all birds and for the smallest, middle and largest third by object area")
-caption(s, X0, 396, 852, "Fig. 7. Left: CUB-200 operating points from one checkpoint. Right: gain of 2 × 100 tokens (parallel) over B0-224 by bird size, with 95 % CI.", h=16)
-rule(s, X0, 422, CW, RULE2)
-for i, (k, v) in enumerate([("79.1 % vs 76.3 %", "two parallel looks of 100 tokens against B0-224"),
-                            ("+7.9 pt · −2.3 pt", "smallest and largest third of the birds"),
-                            ("76.3 % vs 86.2 %", "CIFAR-100 control: without local detail, no benefit")]):
+pic(s, "pareto_cub.png", X0, 92, 500, "Accuracy against throughput on CUB-200 for sequential and parallel operating points and the baselines")
+pic(s, "strata.png", 617, 92, 289, "Accuracy difference to B0-224 for all birds and for the smallest, middle and largest third by object area")
+caption(s, X0, 384, 852, "Fig. 7. Left: one trained model, run with different numbers of looks and tokens. Right: gain over shrinking the image, by bird size, with 95 % CI.", h=16)
+tb(s, X0, 402, CW, 18, [[('Dotted line: the Pareto front', {'bold': True}), ', the best accuracy for each speed. Between reading every pixel and shrinking the image, every point on it is ours.']], size=11.5, ls=1.3)
+rule(s, X0, 428, CW, RULE2)
+for i, (k, v) in enumerate([("79.1 % vs 76.3 %", "best example: two looks of 100 tokens, run together, against shrinking the image"),
+                            ("+7.9 pt · −2.3 pt", "small birds gain; large birds lose a little"),
+                            ("76.3 % vs 86.2 %", "CIFAR-100: the object fills the picture, so looking closer does not help")]):
     x = X0 + i * 290
-    tb(s, x, 432, 272, 26, k, font="Georgia", size=18, bold=True)
-    tb(s, x, 460, 272, 36, v, size=11.5, color=MUTED, ls=1.25)
+    tb(s, x, 436, 272, 26, k, font="Georgia", size=18, bold=True)
+    tb(s, x, 462, 272, 36, v, size=11.5, color=MUTED, ls=1.25)
 
-# =================================================================== 12 · ablation
-s = base("Ablation: which parts matter",
-         NOTES[12])
-pic(s, "ablation.png", X0, 100, 500, "Horizontal bars of CUB accuracy for the full model and ablations A1, A5, A2, parallel, resize glimpse, A6 and A4")
-caption(s, X0, 406, 500, "Fig. 8. CUB-200 top-1 after three looks of 25 tokens. Mean of three seeds; whiskers show the standard deviation.")
-abl = [("Essential", "The resize glimpse", "40.1 % against 25.0 % for a learned top-K glimpse."),
-       ("Essential", "The fine looks", "The coarse pass alone reaches 8.2 %."),
-       ("No effect", "Offset code and task signal q", "−0.9 pt and 0.0 pt. The task-conditioning claim is dropped."),
-       ("Free", "Early stop and parallel looks", "Same accuracy; 5–25 % fewer looks; 1.30 ms instead of 2.22 ms.")]
-for i, (tag, h, d) in enumerate(abl):
-    y = 104 + i * 74
-    label(s, 590, y, 316, tag, color=ACCENT if tag == "Essential" else MUTED, size=8.5)
-    tb(s, 590, y + 15, 316, 20, h, size=14.5, bold=True)
-    tb(s, 590, y + 37, 316, 30, d, size=11.5, color=MUTED, ls=1.25)
-    if i < 3:
-        rule(s, 590, y + 64, 316, RULE2)
-
-# =================================================================== 13 · latency
-s = base("Fewer FLOPs are not fewer milliseconds",
-         NOTES[13])
-pic(s, "latency.png", X0, 96, 852, "Four bar charts: GFLOPs, eager batch-1 latency, CUDA-graph batch-1 latency and batch-64 throughput for B0-224, B4 and ours")
-caption(s, X0, 332, 852, "Fig. 9. Cost on CUB-200 at 448² input, 25 tokens per look, up to three looks. Hatched bars: parallel looks.", h=16)
-rule(s, X0, 358, CW, RULE2)
-for i, (n, d) in enumerate([("−45 %", "GFLOPs against B0-224."),
-                            ("1.8× to 5.7×", "slower at batch 1. A tiny ViT is bound by per-call overhead, and we make several calls."),
-                            ("2.2 → 1.3 ms", "with parallel looks: one batched pass instead of three.")]):
-    stat(s, X0 + i * 290, 370, 266, n, d, size=24, cap_h=46)
-tb(s, X0, 472, CW, 22, "Claim: throughput against native-resolution processing. Not claimed: a speed-up at batch 1.", size=13.5, bold=True, color=ACCENT)
-
-# =================================================================== 14 · 4K benchmarks
-s = base("Three benchmarks at 3840 × 2160",
-         NOTES[14])
-uhd = [("tile_canvas4k.png", "Canvas-4K", "512 test scenes with the same 32–56 px targets. Zero-shot from the 768² checkpoints.",
-        "100-way classification · top-1", "4K synthetic canvas with a magnified inset of the target"),
-       ("tile_sea.png", "SeaDronesSee OD-v2", "1,030 UHD validation frames from 30 videos, 893 with swimmers. Median swimmer: 70 px.",
-        "Is a swimmer present? · AP", "Drone frame of open water with two swimmers magnified in an inset"),
-       ("tile_dota.png", "DOTA-v1.5, 4K tier", "109 validation scenes, 19 of them with small vehicles. 64 training scenes.",
-        "Is a small vehicle present? · AP", "Aerial image of an industrial site with small vehicles boxed in yellow")]
-for i, (f, name, d, task, alt) in enumerate(uhd):
-    x = X0 + i * 291
-    pic(s, f, x, 100, 270, alt)
-    tb(s, x, 264, 270, 20, name, size=14.5, bold=True)
-    tb(s, x, 288, 270, 50, d, size=11.5, color=MUTED, ls=1.3)
-    rule(s, x, 344, 270, RULE2)
-    label(s, x, 354, 270, "Task", color=ACCENT, size=8.5)
-    tb(s, x, 368, 270, 20, task, size=12.5)
-caption(s, X0, 410, CW, "Fig. 10. One test image per benchmark with the target region magnified. Yellow boxes in the DOTA scene mark small vehicles.", h=16)
-rule(s, X0, 440, CW, RULE2)
-tb(s, X0, 452, CW, 40, "A single target covers less than 0.05 % of the frame. The real datasets were run with one seed, so their results are indicative.",
-   size=12.5, ls=1.3)
-
-# =================================================================== 15 · 4K finding
-s = base("At 4K, finding the target is the bottleneck",
-         NOTES[15])
-pic(s, "grid_geometry.png", X0, 92, 380, "4K sea frame with the 14 by 14 grid; zooms show the nearest-cell crop missing the swimmer on the 14 grid and covering 63 percent on the 28 grid")
-caption(s, X0, 412, 380, "Fig. 11. Nearest-cell crop (yellow, 128 px) and target (red) on a SeaDronesSee frame. Geometry only, no model output.")
-pic(s, "uhd_hits.png", 486, 90, 420, "Bar chart of first-look hit rate on Canvas-4K and SeaDronesSee for learned and oracle fixations on 14 and 28 grids")
-caption(s, 486, 394, 420, "Fig. 12. Share of first looks that cover at least half of the target.", h=16)
-rule(s, 486, 416, 420, RULE2)
-tb(s, 486, 426, 420, 40, [[("Canvas-4K top-1  ", {"bold": True}), "2.9 % → 10.9 % with the tiled grid; 60.9 % at the exact centre."],
-                          [("SeaDronesSee AP  ", {"bold": True}), "99.69 → 99.82; B0-224 reaches 99.95."]], size=11.5, ls=1.35)
-tb(s, 486, 472, 420, 20, "Recognition works. Localisation is the bottleneck.", size=13.5, bold=True, color=ACCENT)
-
-# =================================================================== 16 · DOTA
-s = base("DOTA: resizing still wins",
-         NOTES[16])
-pic(s, "dota.png", X0, 98, 500, "Scatter of image-level AP against batch-1 latency on DOTA for B0, ToMe, saliency and our configurations")
-caption(s, X0, 416, 500, "Fig. 13. Small-vehicle presence on DOTA-v1.5 at 4K. One seed, 19 positive scenes of 109.")
-stat(s, 590, 104, 316, "92.0 AP", "B0-224 at 4.4 ms: the best accuracy and the lowest latency.", size=26, cap_h=20)
-stat(s, 590, 182, 316, "90.9 AP", "Ours, tiled grid, three looks, 16.1 ms. Gap −1.2 pt, CI [−10.4, +7.7].", size=26, cap_h=34)
-stat(s, 590, 274, 316, "91.8 AP", "B0-224 after masking all 19,062 vehicle boxes.", size=26, cap_h=20)
-rule(s, 590, 352, 316)
-tb(s, 590, 366, 316, 66, "Scene context predicts the label. The task does not need the target pixels, so it cannot reward looking at them.",
-   size=13.5, bold=True, color=ACCENT, ls=1.3)
-
-# =================================================================== 17 · conclusion
-s = base("Conclusion",
-         NOTES[17])
-concl = [("A light-weight ViT learns where to look from the class label alone.", "+17.7 pt over saliency; 2.4 pt below the oracle."),
-         ("With small targets, a few native-resolution looks beat resizing.", "+5.1 pt at 1.2× throughput; 6.2× the throughput of the native-resolution ViT."),
-         ("One checkpoint serves many budgets; parallel looks cost no accuracy.", "ρ and K are set at test time; 2.22 ms → 1.30 ms."),
-         ("Not shown: batch-1 speed-up, task-signal benefit, a win on real 4K tasks.", "At 4K the 14 × 14 grid cannot find the target; DOTA is solved by context.")]
-for i, (h, d) in enumerate(concl):
-    y = 104 + i * 72
-    tb(s, X0, y + 3, 40, 20, f"0{i + 1}", size=12.5, bold=True, color=ACCENT)
-    tb(s, 100, y, 806, 26, h, size=19, color=ACCENT if i == 3 else INK)
-    tb(s, 100, y + 30, 806, 20, d, size=12.5, color=MUTED)
-    rule(s, X0, y + 60, CW, RULE2)
-label(s, X0, 406, 100, "Next")
-tb(s, 100, 402, 806, 44, "Finer or hierarchical fixation proposals for 4K · benchmarks in which the target pixels decide the label.", size=14.5, ls=1.3)
-tb(s, X0, 468, CW, 24, "Thank you. Questions are welcome.", font="Georgia", size=17, bold=True)
+# =================================================================== 12-16 · plain versions (slide_tail)
+for n in range(12, 17):
+    s = base(slide_tail.TITLES[n], NOTES[n])
+    slide_tail.BUILD[n](s)
 
 # =================================================================== appendix
 DASH = "–"
