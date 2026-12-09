@@ -251,6 +251,13 @@ compare_dota_tiled: ## evaluate whether the tiled grid improves AP and cumulativ
 mask_dota4k: ## test B0 with vehicle and matched background masks
 	$(UV) run python scripts/dota4k_masking.py $(ARGS)
 
+.PHONY: ablate_dota_coverage
+ablate_dota_coverage: ## Stage A, then Stage B with and without a target-coverage reward, tiled K=3 eval, same-session timing, comparison
+	for exp in stage_a b5_ours_rerun b5_coverage; do $(SV) train $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+	for exp in policy_budget_tiled_rerun policy_budget_tiled_coverage; do $(SV) policy-budget $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+	for exp in runtime_coverage runtime_coverage_b4; do $(SV) dota-runtime $(E)/dota4k/$$exp.yaml seed=$(SEED) $(ARGS) || exit 1; done
+	$(UV) run python scripts/dota_coverage_compare.py
+
 .PHONY: report_dota_hw
 report_dota_hw: ## regenerate the hardware-matched DOTA validation table
 	$(UV) run python scripts/report_dota_hw.py --root output/hw02_20261203 --dest docs/DOTA4K_HW02.md $(ARGS)

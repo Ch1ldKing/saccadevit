@@ -1,0 +1,3 @@
+_base_: runtime_coverage.yaml
+eval:
+  latency_batch: 4

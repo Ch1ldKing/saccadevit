@@ -1,0 +1,4 @@
+# Same-session timing of the first-round arms plus the coverage-reward policy.
+_base_: runtime.yaml
+eval:
+  extra_tiled: [policy_budget_tiled_rerun, policy_budget_tiled_coverage]

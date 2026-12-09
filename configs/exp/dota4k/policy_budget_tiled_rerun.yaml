@@ -1,0 +1,4 @@
+# Tiled 28x28 protocol of policy_budget_tiled with the retrained reward-only B5 (control for the coverage reward).
+_base_: policy_budget_tiled.yaml
+eval:
+  ckpt: output/dota4k-b5_ours_rerun/seed${seed}/last.pt

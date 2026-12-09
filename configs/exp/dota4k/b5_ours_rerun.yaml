@@ -1,0 +1,2 @@
+# b5_ours retrained from the same Stage-A checkpoint as b5_coverage: the reward-only control for that ablation.
+_base_: b5_ours.yaml

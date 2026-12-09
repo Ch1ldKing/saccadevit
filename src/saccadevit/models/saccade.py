@@ -51,6 +51,7 @@ class Rollout:
     tokens: list[int]  # tokens fed to the ViT per look
     aux: float | torch.Tensor = 0.0  # mean scorer distillation loss per look
     boxes: torch.Tensor | None = None  # (K,B,4) normalised xyxy, requested by diagnostics
+    cells: torch.Tensor | None = None  # (K,B) chosen grid cells, returned with boxes
 
 
 class SaccadeViT(nn.Module):
@@ -185,7 +186,9 @@ class SaccadeViT(nn.Module):
         logps = [a.logp for a in acts if a.logp is not None]
         ents = [a.entropy for a in acts if a.entropy is not None]
         boxes = stack([self.aim_box(a, img.shape[-2:]) for a in acts]) if return_boxes else None
-        return Rollout(torch.stack([x.float() for x in logits]), stack(logps), stack(ents), tokens, st.aux / max(k, 1), boxes)
+        cells = stack([a.cell for a in acts]) if return_boxes else None
+        return Rollout(torch.stack([x.float() for x in logits]), stack(logps), stack(ents), tokens, st.aux / max(k, 1),
+                       boxes, cells)
 
     @torch.no_grad()
     def infer(self, img, tau: float, k=None, keep_ratio=None, policy=None, timer=None):

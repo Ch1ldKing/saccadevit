@@ -72,6 +72,12 @@ def run(cfg):
     for policy, k in [("learned", 1), ("learned", 3), ("saliency", 3)]:
         arms[f"tiled-{policy}-K{k}"] = partial(tiled, k=k, policy=policy, greedy=True,
                                               keep_ratio=cfg.eval.keep_ratio, scale_index=cfg.eval.scale_index)
+    for name in cfg.eval.get("extra_tiled", []):  # other tiled checkpoints, e.g. a different Stage-B reward
+        extra_cfg = load_config(f"configs/exp/dota4k/{name}.yaml", [f"seed={cfg.seed}"])
+        extra, checkpoints[name] = load_checkpoint(extra_cfg, dev)
+        for k in (1, 3):
+            arms[f"{name}-learned-K{k}"] = partial(extra, k=k, policy="learned", greedy=True,
+                                                  keep_ratio=cfg.eval.keep_ratio, scale_index=cfg.eval.scale_index)
     # Rotate which arm runs first to distribute thermal and dispatch order effects.
     # Each arm receives the same input sequence. Warmup includes all CUDA lazy initialisations.
     names = list(arms)

@@ -328,3 +328,23 @@ On 512 paired Canvas test identities with fixed 32–55 px targets, one 64 px lo
 A single frozen training seed was evaluated on the same 109 validation scenes at UHD and 960×540. On the RTX 6000 Ada, B0-224 led all ten timed UHD configurations in AP (92.03%), batch-one median latency (4.38 ms) and batch-four throughput (544.7 images/s). The timing follow-up used an interleaved schedule on a shared GPU with another CUDA process active. The earlier nine-arm round measured 4.41 ms and 581.2 images/s for B0-224. Three learned looks improved native-grid B5 AP by 16.26 points over one look (paired 95% interval +3.17 to +29.63). The highest learned-model AP was 90.87% with the tiled 28×28 grid and three looks. Two saliency-guided looks reached 89.91% AP and covered a vehicle on 8/19 positive scenes. Tiled saliency at three looks had the highest observed hit rate (10/19) and 89.38% AP. Masking all annotated vehicles on the positives retained 19/19 recall and 91.81% AP for B0-224.
 
 The [four-column CUDA comparison](DOTA4K_HW02.md) reports the matched protocol for the frozen B0, official ToMe patch, learned, random and spectral-residual positions. [CPU replication and earlier dataset comparisons](DOTA4K_VALIDATION.md) record the other hardware and the external-domain results. Regenerate the CUDA table with `make report_dota_hw` from the synchronized raw output.
+
+## 2026-12-09 · DOTA coverage reward on hw02
+
+Stage B got a target-coverage term (`train.coverage_weight` = 1, scored at the 128 px evaluation crop; MODEL.md §3). The original `dota4k-stage_a` checkpoint and train split were no longer on any host, so the 64-scene train split was rebuilt with `prepare_dota4k.py` (pinned revision, seed 0) and Stage A was retrained. From that one Stage-A checkpoint, `b5_ours_rerun` (reward only) and `b5_coverage` were trained under the same schedule. All arms were evaluated on the first round's protocol: same 109 validation scenes, 19 positives, tiled 28×28, K = 3, 128 px / 100 tokens per look, FP32. Timing interleaved all arms in one session on an otherwise idle RTX 6000 Ada (eager, 12 warmup, 48 measured). Training used `data.num_workers=0` (the host forbids semaphores). Single seed.
+
+| Method (tiled K=3 unless noted) | Checkpoint | Hits | AP % | p50 ms (b1) | img/s (b4) |
+|---|---|---|---|---|---|
+| B0-224 | first round | — | 92.03 | 3.03 | 837 |
+| Learned | first-round b5_ours | 5/19 | 90.87 | 15.89 | 252 |
+| Saliency | first-round b5_ours | 10/19 | 89.38 | 15.52 | 257 |
+| Learned | b5_ours_rerun | 2/19 | 80.71 | 15.88 | 252 |
+| Learned + coverage reward | b5_coverage | 5/19 | 80.62 | 15.87 | 251 |
+
+- **Against its same-Stage-A control**, coverage raised hits from 2/19 to 5/19 (4 scenes only coverage hit, 1 only the control hit; exact McNemar p = 0.375). The gain also shows at K = 1 (3 vs 1) and K = 2 (5 vs 1). The AP change is −0.10 pp (paired 95% interval −10.08 to +8.53).
+- **Against the first round**, coverage matches the learned hit count (5/19) and stays below saliency (10/19). Its AP is 10.26 pp under first-round learned (−23.25 to +2.78) and 8.77 pp under saliency (−24.32 to +7.26).
+- **The AP gap comes from the retrained recognizer, not the reward.** Saliency positions on the rerun checkpoint give the same 10/19 hits as in the first round but 81.42% AP instead of 89.38%. So the new Stage A/B classifier is weaker; the original checkpoint could not be reproduced.
+- **The policy barely leaves uniform.** Stage B is 40 steps (5 × 8). Policy entropy falls only from 6.64 to 6.48 nats (uniform over 196 cells × 4 scales is 6.67) in both arms. The training coverage log is noisy (0.24, 0.29, 0.43, 0.22, 0.28 per epoch).
+- **Latency is unchanged**: same architecture, so 15.87 vs 15.89 ms. B0-224 times 3.03 ms here vs 4.38 ms in the shared-load round on 2026-12-03.
+
+Run with `make ablate_dota_coverage SEED=0` (hw02 has no make; `.bootstrap/run_coverage.sh` runs the same steps). The raw output is in `output/hw02_20261209_coverage/`.

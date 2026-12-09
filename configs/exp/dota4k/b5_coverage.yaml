@@ -1,0 +1,6 @@
+# B5 with a target-coverage term in the Stage-B reward. Same Stage-A checkpoint, schedule and action space
+# as b5_ours; only the reward differs. Coverage is scored for the 128 px evaluation crop at the chosen cell.
+_base_: b5_ours.yaml
+train:
+  coverage_weight: 1.0
+  coverage_scale: 1

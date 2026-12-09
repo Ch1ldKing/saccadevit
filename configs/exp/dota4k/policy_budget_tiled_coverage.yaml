@@ -1,0 +1,4 @@
+# Tiled 28x28 proposals with the coverage-reward B5 checkpoint; protocol identical to policy_budget_tiled.
+_base_: policy_budget_tiled.yaml
+eval:
+  ckpt: output/dota4k-b5_coverage/seed${seed}/last.pt

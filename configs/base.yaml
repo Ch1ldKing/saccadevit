@@ -54,6 +54,8 @@ train:
   coarse_weight: 0.5
   select_weight: 1.0      # weight of the scorer distillation KL (only if model.select_distill)
   cost_weight: 0.0        # lambda in the stage-b reward
+  coverage_weight: 0.0    # beta: stage-b reward for the gain in target-box coverage (needs all_boxes labels)
+  coverage_scale: null    # crop size scored by that reward: null = the crop taken, index = that scale at the chosen cell
   entropy_weight: 0.01
   ce_weight: 1.0
 

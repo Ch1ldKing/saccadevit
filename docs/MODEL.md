@@ -163,6 +163,7 @@ $$
 - **Weights:** $\beta = 0.01$, $w_{ce} = 1$.
 - **What moves:** π_φ at the full learning rate. M1 head, W_q, M3 and M4 at 0.1× (`train.joint_lr_scale`), and blocks 3–12 at 0.01×, so they adapt to the policy's fixation distribution.
 - **Policy inputs are detached:** the policy gradient never reaches the backbone.
+- **Optional coverage term (`train.coverage_weight` = γ, default 0).** Adds $\gamma\,(c_t - c_{t-1})$ to $r_t$, where $c_t = \max_{s \le t} \max_j \mathrm{cov}(\text{crop}_s, \text{box}_j)$ is the best fraction of any labelled target box inside the crops so far ($c_0 = 0$; zero on frames without targets). It is the soft form of the evaluation's cumulative any-hit, so the episode return gains $\gamma\, c_K$. Unlike the default reward it uses box labels. `train.coverage_scale` scores the crop actually taken (null) or a fixed scale index at the chosen cell, so the term does not favour larger crops when evaluation fixes the scale. Used only by `dota4k/b5_coverage` (γ = 1, scale index 1 = 128 px).
 - **λ is currently inactive.** Every sample takes the same K looks at the same ρ, so the cost term is the same constant for the whole batch, and the per-step baseline cancels it. λ only matters once rollout length varies (a learned stop action). That is why it defaults to 0 and the stopping decision is made by τ instead.
 
 ## 4. Inference-time selection (`engine/sweep.py`)
