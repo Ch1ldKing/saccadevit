@@ -1,6 +1,7 @@
 """Optional SwanLab tracking (`log.swanlab`). One run per (experiment, seed, command), grouped by experiment."""
 
 import subprocess
+from pathlib import Path
 
 from omegaconf import OmegaConf
 
@@ -10,8 +11,8 @@ def git_revision() -> str:
         rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
         dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.strip()
         return rev + ("+dirty" if dirty else "")
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"  # hw02 copies carry a REVISION file instead of .git
+    except (OSError, subprocess.CalledProcessError):  # hw02 copies carry a REVISION file instead of .git
+        return Path("REVISION").read_text().strip() if Path("REVISION").is_file() else "unknown"
 
 
 class Tracker:
