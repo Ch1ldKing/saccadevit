@@ -1,0 +1,4 @@
+# tome_224 on the compute-matched b0_full_flops checkpoint.
+_base_: tome_224.yaml
+eval:
+  ckpt: output/dota4k-b0_full_flops/seed${seed}/last.pt

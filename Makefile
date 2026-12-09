@@ -260,11 +260,11 @@ ablate_dota_coverage: ## Stage A, then Stage B with and without a target-coverag
 
 .PHONY: sweep_dota_coverage
 SEEDS ?= 0 1 2
-sweep_dota_coverage: ## full DOTA chain per seed (B0 40/480 steps, ToMe, Stage A), Stage B 40/400 steps x coverage weight, seed report
+sweep_dota_coverage: ## full DOTA chain per seed (B0 40/480/800 steps, ToMe, Stage A), Stage B 40/400 steps x coverage weight, seed report
 	for s in $(SEEDS); do \
-	  for exp in b0_full b0_448 b0_full_long b0_448_long stage_a b5_ours_rerun b5_coverage b5_long b5_long_cov05 b5_long_cov1 b5_long_cov2; do \
+	  for exp in b0_full b0_448 b0_full_long b0_448_long b0_full_flops stage_a b5_ours_rerun b5_coverage b5_long b5_long_cov05 b5_long_cov1 b5_long_cov2; do \
 	    $(SV) train $(E)/dota4k/$$exp.yaml seed=$$s $(ARGS) || exit 1; done; \
-	  for exp in tome_224 tome_448 tome_224_long tome_448_long; do $(SV) tome $(E)/dota4k/$$exp.yaml seed=$$s eval.device=cuda $(ARGS) || exit 1; done; \
+	  for exp in tome_224 tome_448 tome_224_long tome_448_long tome_224_flops; do $(SV) tome $(E)/dota4k/$$exp.yaml seed=$$s eval.device=cuda $(ARGS) || exit 1; done; \
 	  for exp in rerun coverage long long_cov05 long_cov1 long_cov2; do \
 	    $(SV) policy-budget $(E)/dota4k/policy_budget_tiled_$$exp.yaml seed=$$s $(ARGS) || exit 1; done; \
 	done

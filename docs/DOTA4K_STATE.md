@@ -90,6 +90,25 @@ Every checkpoint is trained on hw02 from ImageNet weights: B0 → Stage A → St
 - **400-step B5 vs 480-step B0-224:** +3.4 to +4.3 pp mean over seeds. All 12 per-seed differences are positive (+1.1 to +6.7), but every scene-bootstrap interval includes zero (e.g. γ = 2: +3.71 [−2.34, +10.43]).
 - **Policy entropy after Stage B:** 6.50 nats at 40 steps; 4.74 / 4.49 / 4.09 / 3.89 at 400 steps for γ = 0 / 0.5 / 1 / 2 (uniform is 6.66).
 
+### Contrasts against each baseline, K = 3 learned AP minus baseline AP (pp)
+
+95% class-stratified scene bootstrap. Tier 1: first-round tiled B5, one seed. Tier 3: mean over seeds 0–2 for the four 400-step Stage-B variants. The range covers γ = 0 … 2; per-seed values are in [DOTA4K_SWEEP.md](DOTA4K_SWEEP.md).
+
+| Baseline | Tier 1 | Tier 3 (400-step B5) | Per-seed Tier 3 differences > 0 |
+|---|---|---|---|
+| B0-224 (Tier 3: 480 steps) | −1.16 [−10.35, +7.68] | +3.4 to +4.3, all intervals cross 0 | 12/12 |
+| ToMe-224 | +1.11 [−9.17, +11.77] | +1.4 to +2.3, all cross 0 | 9/12 |
+| B0-448 | +4.50 [−5.52, +15.71] | +6.8 to +7.7, all cross 0 (closest −0.14) | 11/12 |
+| ToMe-448 | +3.24 [−6.47, +13.93] | +7.0 to +7.8; γ = 2 is +7.28 [+0.11, +15.61], the rest cross 0 | 11/12 |
+| Saliency positions, same weights | +1.49 [−9.01, +12.20] | +1.1 to +2.8, all cross 0 | 8/12 |
+| B0-224, 800 steps (equal training FLOPs) | — | +19.2 to +20.1, all exclude 0 | 11/12 |
+
+**Tier 3 latency for the 448 baselines** (idle GPU, eager FP32): B0-448 3.02 ms at batch 1 and 604 img/s at batch 4; ToMe-448 10.24 ms and 384 img/s. Tiled B5 at K = 3 takes 15.87 ms and 251 img/s.
+
+**Training compute** (`scripts/dota_training_flops.py`, forward + backward per image per step): B0-224 7.6 GFLOPs, Stage A 10.5, Stage B 13.4, B0-448 45.3. The 400-step B5 chain totals about 6.1 TFLOPs per image: 1.66× the 480-step B0-224 (3.7), and 0.28× the 480-step B0-448 (21.8). Wall-clock is the same for all of them (about 17 s per epoch), because decoding 4K JPEGs dominates.
+
+**Why the compute-matched contrast is not evidence for B5.** B0 memorises the 64 training scenes within about 80 steps (train accuracy 1.0, loss at the label-smoothing floor). Its validation AP therefore does not grow with compute: B0-224 gives 80.2 ± 11.9% at 40 steps, 89.3 ± 2.5% at 480, and 73.5 ± 19.3% at 800 (91.54 / 53.57 / 75.51). The +19 pp comes from B0 collapsing on seeds 1 and 2; on seed 0 the difference is −1.5 to +3.5. With no validation split to pick a B0 checkpoint, no compute-matched B0 is well defined.
+
 ## 3. Test dataset and evaluation settings
 
 - **Source.** DOTA-v1.5 from the FineDOTA mirror at revision `a27c8382…`. Task: image-level presence of category 10 (small-vehicle), counting non-difficult boxes only.
@@ -114,17 +133,19 @@ Supported by the Tier 3 chain (three seeds, fully rebuildable):
 Consistent, but not yet established:
 
 6. **The coverage reward raises hits with γ:** 11 → 16 → 17 → 20 of 57 for γ = 0 → 2, at no AP cost (ΔAP within ±1 pp). Only γ = 2 vs γ = 0 reaches p < 0.05 (11 gained, 2 lost; p = 0.022), and that test is optimistic because the same 19 scenes recur in every seed. Even at γ = 2, learned positions stay below image-only saliency (30/57).
-7. **400-step B5 beats B0-224 at equal training steps** by about 3.4–4.3 pp, but the intervals include zero. ToMe-224 (91.3%) is within noise of both, and equal steps is not equal compute.
+7. **400-step B5 has a higher point estimate than every full-image and token-merging baseline, in both tiers, except B0-224 in Tier 1.** The most consistent gap is against B0-448 and ToMe-448: +3 to +5 pp in Tier 1, +7 to +8 pp in Tier 3, positive in 11 of 12 seeds, and using about 28% of B0-448's training FLOPs. Only one of 20 Tier-3 intervals (γ = 2 vs ToMe-448) excludes zero, about what chance predicts. B0-448 scoring below B0-224 in both tiers suggests a weak 448 baseline (four times the tokens, 64 training scenes) rather than a strong B5. B5 is also five times slower than either 448 model at batch 1.
+8. **The AP gain from the learned policy does not come from finding vehicles.** On the 400-step weights, learned positions beat random positions by 8.7 pp AP (92.8 vs 84.1%) with no more vehicle hits (11 vs about 12 of 57). Together with the masking control, this means B5 learns the same context shortcut as B0.
 
 ## 5. Open problems
 
 1. **Learned positions trail saliency on hits** (20 vs 30 of 57), even with a reward that uses box labels.
-2. **19 positives limit every conclusion.** Scene-bootstrap intervals are about ±5 pp for AP and seeds cannot shrink them. A larger test set is needed: the train split has 340 qualifying scenes and only 64 are used, so the other 276 could serve as a second held-out set (their positive count still has to be checked).
+2. **19 positives limit every conclusion.** Scene-bootstrap intervals are about ±5 pp for AP and seeds cannot shrink them. The unused part of the train split adds only 250 eligible scenes with **40 positives** (340 qualifying − 64 used − 26 difficult-only). With 59 positives the intervals would shrink by about √(59/19) ≈ 1.8×, to roughly ±3 pp.
 3. **The task can be solved without the vehicles** (claim 5), so a label-only reward has no reason to look at them (claim 4). The coverage term fixes this by using box labels, which means the method is no longer label-free.
 4. **No equal-compute comparison.** Steps are matched, FLOPs are not: a Stage-B step runs the coarse pass plus up to three glimpses and back-propagates CE through every look.
 5. **The policy is still diffuse.** Entropy of 3.9–4.7 nats is about 50–110 effective actions out of 784. Learning rate, entropy weight and training past 400 steps are untested.
 6. **Hit definition.** Coverage ≥ 50% of any non-difficult box counts a scene with 500 vehicles the same as one with a single vehicle.
-7. **Small training set** (64 scenes) for every stage.
+7. **Small training set** (64 scenes) for every stage. B0 memorises it within about 80 steps, so full-image baselines are overfit-limited and seed-unstable, and there is no validation split to select a checkpoint.
+8. **The benchmark rewards scene context.** Image-level presence AP is met by context: masked-vehicle B0 keeps 91.8% AP, and the learned policy's AP gain comes without extra vehicle hits. On this metric a foveated model cannot show the value of high-resolution detail.
 
 ## 6. Experiments run on 2026-12-09
 

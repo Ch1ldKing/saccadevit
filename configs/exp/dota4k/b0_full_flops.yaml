@@ -1,0 +1,5 @@
+# B0-224 at 800 steps (100 epochs): the training FLOPs of the 400-step Stage-B chain (B0 + Stage A + Stage B),
+# 40*7.6 + 40*10.5 + 400*13.4 = ~6.1 TFLOPs per image vs 800*7.6. Compute-matched full-image baseline.
+_base_: b0_full.yaml
+train:
+  epochs: 100

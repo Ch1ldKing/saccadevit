@@ -103,7 +103,7 @@ def main():
 
     # Baselines.
     lines += ["## Full-image baselines", "", "| Method | AP % per seed | AP % mean ± SD |", "|---|---|---|"]
-    for suffix, steps in (("", 40), ("_long", 480)):
+    for suffix, steps in (("", 40), ("_long", 480), ("_flops", 800)):
         for res in (224, 448):
             dense, tome = [], []
             for s in args.seeds:
@@ -115,8 +115,10 @@ def main():
             for name, vals in ((f"B0-{res}, {steps} steps", dense), (f"ToMe-{res}, {steps} steps", tome)):
                 if vals:
                     lines.append(f"| {name} | {' / '.join(f'{v:.2f}' for v in vals)} | {fmt(vals)} |")
-    lines += ["", "Training steps: B0 40 (5 epochs) or 480 (60 epochs). A saccade checkpoint has 40 (B0) + 40 (Stage A) "
-              "+ 40 or 400 (Stage B) steps, so 480-step B0 matches the 400-step Stage-B chain.", ""]
+    lines += ["", "Training steps: B0 40 (5 epochs), 480 (60 epochs) or 800 (100 epochs). A saccade checkpoint has 40 (B0) "
+              "+ 40 (Stage A) + 40 or 400 (Stage B) steps. 480-step B0 matches the 400-step chain in steps; 800-step "
+              "B0-224 matches it in training FLOPs (`scripts/dota_training_flops.py`: 7.6, 10.5 and 13.4 GFLOPs per image "
+              "per step for B0-224, Stage A and Stage B; 45.3 for B0-448).", ""]
 
     # Variants.
     lines += ["", "## Stage-B variants, K = 3", "",
@@ -170,18 +172,27 @@ def main():
         lost = sum(int((hits(ctl, s) & ~hits(run, s)).sum()) for s in seeds)
         lines.append(f"| {label} | {len(seeds)} | {diff[0]:+.2f} [{lo:+.2f}, {hi:+.2f}] | {gained} / {lost} | "
                      f"{sign_test(gained, lost):.3f} |")
-    # Learned K=3 vs the equal-budget full-image baseline (480-step B0-224), paired by seed.
-    b0 = {}
-    for s in args.seeds:
-        path = args.root / "dota4k-tome_224_long" / f"seed{s}" / "paired_val.npz"
-        if path.is_file():
-            with np.load(path) as f:
-                order = f["id"].argsort()
-                if not (np.array_equal(f["id"][order], ids) and np.array_equal(f["label"][order].astype(bool), y)):
-                    raise ValueError(f"{path} has different scenes")
-                b0[s] = ap_series(y, f["dense_score"][order], w)
-    if b0:
-        lines += ["", "## Learned K = 3 vs 480-step B0-224 (equal training steps)", "",
+    # Learned K=3 vs each full-image baseline, paired by seed.
+    baselines = [("tome_224_long", "dense_score", "B0-224, 480 steps (equal steps)"),
+                 ("tome_224_flops", "dense_score", "B0-224, 800 steps (equal training FLOPs)"),
+                 ("tome_224_long", "tome_score", "ToMe-224, 480 steps"),
+                 ("tome_448_long", "dense_score", "B0-448, 480 steps"),
+                 ("tome_448_long", "tome_score", "ToMe-448, 480 steps")]
+    any_b0 = False
+    for exp, key, title in baselines:
+        b0 = {}
+        for s in args.seeds:
+            path = args.root / f"dota4k-{exp}" / f"seed{s}" / "paired_val.npz"
+            if path.is_file():
+                with np.load(path) as f:
+                    order = f["id"].argsort()
+                    if not (np.array_equal(f["id"][order], ids) and np.array_equal(f["label"][order].astype(bool), y)):
+                        raise ValueError(f"{path} has different scenes")
+                    b0[s] = ap_series(y, f[key][order], w)
+        if not b0:
+            continue
+        any_b0 = True
+        lines += ["", f"## Learned K = 3 vs {title}", "",
                   "| Variant | Seeds | ΔAP pp, mean over seeds [95% scene bootstrap] | Per-seed ΔAP pp |", "|---|---|---|---|"]
         for run, _, _, label in VARIANTS:
             seeds = [s for s in args.seeds if (run, s) in evals and s in b0]
@@ -192,8 +203,11 @@ def main():
             lo, hi = np.percentile(diff[1:], [2.5, 97.5])
             lines.append(f"| {label} | {len(seeds)} | {diff[0]:+.2f} [{lo:+.2f}, {hi:+.2f}] | "
                          f"{' / '.join(f'{d[0]:+.2f}' for d in per)} |")
-        lines += ["", "Equal steps is not equal compute: a saccade training step runs the coarse pass and up to three "
-                  "glimpses, and Stage B also back-propagates CE through every look."]
+    if any_b0:
+        lines += ["", "B0 memorises the 64 training scenes within about 80 steps (train accuracy 1.0), so its validation AP "
+                  "does not grow with compute and varies strongly across seeds; there is no validation split to pick a "
+                  "B0 checkpoint. Twenty contrasts are listed per baseline family, so expect about one interval in "
+                  "twenty to exclude zero by chance."]
     lines += ["", "The sign test pools positives over seeds. The same 19 scenes recur in every seed, so pooled pairs "
               "are not independent and the p-value is optimistic. The bootstrap interval covers scene sampling only, "
               "not training noise; the per-seed SDs above show the latter.", ""]

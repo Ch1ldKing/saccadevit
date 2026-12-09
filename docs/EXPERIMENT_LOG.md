@@ -360,3 +360,11 @@ The whole chain was retrained on hw02 from ImageNet weights for seeds 0–2, wit
 - **Latency was not re-measured**, since it is weight-independent: tiled K=3 takes 15.9 ms against 3.0 ms for B0-224 (idle-GPU timing earlier the same day).
 
 Raw outputs and checkpoints are in hw02 `~/saccadevit-validation/clean/` (revision in `REVISION`), with a local copy and SHA-256 list in `output/hw02_clean/`.
+
+## 2026-12-09 · DOTA baseline contrasts and compute-matched B0
+
+- **Paired contrasts against every baseline** (both tiers) are now in [DOTA4K_STATE.md](DOTA4K_STATE.md) §2. 400-step B5 leads B0-448 and ToMe-448 by about +7 pp (11/12 seeds positive), but only one of 20 Tier-3 intervals excludes zero (γ = 2 vs ToMe-448, +7.28 [+0.11, +15.61]).
+- **Training FLOPs per image per step** (`scripts/dota_training_flops.py`): B0-224 7.6 G, Stage A 10.5 G, Stage B 13.4 G, B0-448 45.3 G. The 400-step chain uses 1.66× the FLOPs of 480-step B0-224 and 0.28× those of 480-step B0-448; wall-clock is equal, since decoding dominates.
+- **B0-224 at 800 steps** (`b0_full_flops`, FLOP-matched) reaches 91.54 / 53.57 / 75.51% AP. B0 memorises the 64 scenes within about 80 steps, so more compute makes it less stable, not better. The resulting +19 pp B5 lead reflects B0 collapse, not B5 strength.
+- **The unused train scenes** (250 eligible) contain only 40 positives.
+- **hw02 is shared:** another user's process took 44 GB, and the seed-0 ToMe evaluation of `b0_full_flops` ran out of memory. It was re-run with the same checkpoint.
